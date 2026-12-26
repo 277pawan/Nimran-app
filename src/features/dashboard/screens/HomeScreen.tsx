@@ -1,6 +1,10 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../../../theme';
-import { dashboardStats, upcomingSchedule } from '../data/homeDashboard';
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { colors } from "../../../theme";
+import {
+  dashboardStats,
+  recentVisits,
+  upcomingSchedule,
+} from "../data/homeDashboard";
 
 type HomeScreenProps = {
   displayName: string;
@@ -8,26 +12,40 @@ type HomeScreenProps = {
 };
 
 export function HomeScreen({ displayName, onViewCalendar }: HomeScreenProps) {
-  const today = new Date().toLocaleDateString('en-US', {
-    day: 'numeric',
-    month: 'short',
+  const today = new Date().toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
   });
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
       <Text style={styles.greeting}>Good day, {displayName}</Text>
       <Text style={styles.subtitle}>
-        Here is your sales pipeline, schedule, and inventory snapshot for {today}.
+        Here is your sales pipeline, schedule, and inventory snapshot for{" "}
+        {today}.
       </Text>
 
       <View style={styles.statsGrid}>
         {dashboardStats.map((stat) => (
           <View key={stat.label} style={styles.statCard}>
             <Text style={styles.statLabel}>{stat.label}</Text>
-            <Text style={[styles.statValue, stat.label === 'Wallet balance' && styles.walletValue]}>
+            <Text
+              style={[
+                styles.statValue,
+                stat.label === "Wallet balance" && styles.walletValue,
+              ]}
+            >
               {stat.value}
             </Text>
-            <Text style={[styles.statDetail, stat.label === 'Wallet balance' && styles.walletDetail]}>
+            <Text
+              style={[
+                styles.statDetail,
+                stat.label === "Wallet balance" && styles.walletDetail,
+              ]}
+            >
               {stat.detail}
             </Text>
           </View>
@@ -38,7 +56,9 @@ export function HomeScreen({ displayName, onViewCalendar }: HomeScreenProps) {
         <View style={styles.scheduleHeader}>
           <View style={styles.scheduleHeadingCopy}>
             <Text style={styles.scheduleTitle}>Upcoming schedule</Text>
-            <Text style={styles.scheduleSubtitle}>Next client calls and site walkthroughs</Text>
+            <Text style={styles.scheduleSubtitle}>
+              Next client calls and site walkthroughs
+            </Text>
           </View>
           <Text onPress={onViewCalendar} style={styles.calendarLink}>
             View calendar
@@ -51,18 +71,47 @@ export function HomeScreen({ displayName, onViewCalendar }: HomeScreenProps) {
               <Text style={styles.itemDetail}>
                 {item.person} · {item.type} · {item.property}
               </Text>
-              <Text style={styles.itemLocation}>⌖  {item.location}</Text>
+              <Text style={styles.itemLocation}>⌖ {item.location}</Text>
             </View>
             <View style={styles.dateTime}>
               <Text style={styles.date}>{item.date}</Text>
-              <Text style={styles.time}>▦  {item.time}</Text>
+              <Text style={styles.time}>▦ {item.time}</Text>
             </View>
           </View>
         ))}
       </View>
 
+      <View style={styles.scheduleCard}>
+        <View style={styles.scheduleHeader}>
+          <View style={styles.scheduleHeadingCopy}>
+            <Text style={styles.scheduleTitle}>Recent site visits</Text>
+            <Text style={styles.scheduleSubtitle}>
+              GPS-tagged field records with photos
+            </Text>
+          </View>
+          <Text onPress={onViewCalendar} style={styles.calendarLink}>
+            All visits
+          </Text>
+        </View>
+        {recentVisits.map((item) => (
+          <View key={item.title} style={styles.recentVisitsItem}>
+            <View style={styles.scheduleItemCopy}>
+              <Text style={styles.itemDetail}>{item.person}</Text>
+              <Text style={styles.itemTitle}>{item.title}</Text>
+              <Text style={styles.itemDetail}>{item.description}</Text>
+
+              <Text style={styles.time}>
+                {item.lat} &nbsp; {item.lan}
+              </Text>
+            </View>
+            <View style={styles.location}></View>
+          </View>
+        ))}
+      </View>
+
       <Text style={styles.demoNote}>
-        Preview data only · Connect your employee portal API to load live sales data.
+        Preview data only · Connect your employee portal API to load live sales
+        data.
       </Text>
     </ScrollView>
   );
@@ -77,7 +126,7 @@ const styles = StyleSheet.create({
   greeting: {
     color: colors.text,
     fontSize: 23,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: -0.5,
   },
   subtitle: {
@@ -87,9 +136,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
     marginTop: 22,
     rowGap: 12,
   },
@@ -100,7 +149,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     minHeight: 110,
     padding: 16,
-    width: '48.5%',
+    width: "48.5%",
   },
   statLabel: {
     color: colors.muted,
@@ -109,7 +158,7 @@ const styles = StyleSheet.create({
   statValue: {
     color: colors.text,
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: "700",
     marginTop: 8,
   },
   walletValue: {
@@ -122,7 +171,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   walletDetail: {
-    color: '#B54708',
+    color: "#B54708",
   },
   scheduleCard: {
     backgroundColor: colors.surface,
@@ -134,9 +183,9 @@ const styles = StyleSheet.create({
     paddingTop: 18,
   },
   scheduleHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
     marginBottom: 12,
   },
   scheduleHeadingCopy: {
@@ -145,7 +194,7 @@ const styles = StyleSheet.create({
   scheduleTitle: {
     color: colors.text,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   scheduleSubtitle: {
     color: colors.muted,
@@ -155,14 +204,25 @@ const styles = StyleSheet.create({
   calendarLink: {
     color: colors.green,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
     paddingLeft: 8,
   },
   scheduleItem: {
     borderTopColor: colors.border,
     borderTopWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 13,
+  },
+  recentVisitsItem: {
+    backgroundColor: colors.cardsBackground,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginVertical: 8,
+    flexDirection: "row",
+    justifyContent: "space-between",
     paddingVertical: 13,
   },
   scheduleItemCopy: {
@@ -172,7 +232,7 @@ const styles = StyleSheet.create({
   itemTitle: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   itemDetail: {
     color: colors.muted,
@@ -187,13 +247,18 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   dateTime: {
-    alignItems: 'flex-end',
+    alignItems: "flex-end",
     minWidth: 70,
   },
   date: {
     color: colors.text,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
+  },
+  location: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 70,
   },
   time: {
     color: colors.muted,
