@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Alert } from 'react-native';
 import { AuthShell } from '../../components/AuthShell';
 import { DashboardNavigator } from '../dashboard/DashboardNavigator';
+import { login, removeAuthToken, storeAuthToken } from '../../api/authApi';
 import { ForgotPasswordScreen, SetNewPasswordScreen } from './screens/RecoveryScreens';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { SignInScreen } from './screens/SignInScreen';
@@ -10,18 +12,32 @@ type AuthScreen = 'signIn' | 'register' | 'forgotPassword' | 'newPassword' | 'da
 export function AuthFlow() {
   const [screen, setScreen] = useState<AuthScreen>('signIn');
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [displayName, setDisplayName] = useState('Rohan');
+  const [resetToken, setResetToken] = useState('');
+  const [displayName, setDisplayName] = useState('');
 
-  const enterDemo = (name = 'Rohan') => {
-    setDisplayName(name);
+  const handleSignIn = async (email: string, password: string) => {
+    const response = await login(email, password);
+    await storeAuthToken(response.token);
+    const name = response.user.full_name;
+    const emailName = email.split('@')[0] || email;
+    setDisplayName(typeof name === 'string' ? name : emailName);
     setScreen('dashboard');
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await removeAuthToken();
+      setScreen('signIn');
+    } catch (error) {
+      Alert.alert('Sign out failed', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   if (screen === 'dashboard') {
     return (
       <DashboardNavigator
         displayName={displayName}
-        onSignOut={() => setScreen('signIn')}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -32,24 +48,20 @@ export function AuthFlow() {
         <SignInScreen
           onForgotPassword={() => setScreen('forgotPassword')}
           onRegister={() => setScreen('register')}
-          onSignIn={(email) => {
-            const firstName = email.split('@')[0]?.split(/[._-]/)[0];
-            enterDemo(firstName ? `${firstName[0].toUpperCase()}${firstName.slice(1)}` : 'Rohan');
-          }}
-          onGoogleSignIn={() => enterDemo()}
+          onSignIn={handleSignIn}
         />
       ) : null}
       {screen === 'register' ? (
         <RegisterScreen
-          onGoogleSignUp={() => enterDemo()}
           onSignIn={() => setScreen('signIn')}
         />
       ) : null}
       {screen === 'forgotPassword' ? (
         <ForgotPasswordScreen
           onBack={() => setScreen('signIn')}
-          onContinue={(email) => {
+          onContinue={(email, token) => {
             setRecoveryEmail(email);
+            setResetToken(token);
             setScreen('newPassword');
           }}
         />
@@ -57,6 +69,7 @@ export function AuthFlow() {
       {screen === 'newPassword' ? (
         <SetNewPasswordScreen
           email={recoveryEmail}
+          resetToken={resetToken}
           onBack={() => setScreen('forgotPassword')}
           onDone={() => setScreen('signIn')}
         />

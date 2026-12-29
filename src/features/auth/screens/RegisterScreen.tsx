@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { CircleAlert } from 'lucide-react-native';
 import { AuthCard } from '../../../components/AuthCard';
 import { FormField } from '../../../components/FormField';
-import { GoogleButton } from '../../../components/GoogleButton';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { colors } from '../../../theme';
+import { registerEmployee, requestEmailVerification, verifyEmailOtp } from '../../../api/authApi';
 import { isValidEmail } from '../authUtils';
 
 type RegisterScreenProps = {
   onSignIn: () => void;
-  onGoogleSignUp: () => void;
 };
 
 type FieldName =
@@ -22,7 +22,7 @@ type FieldName =
 
 type FieldErrors = Partial<Record<FieldName, string>>;
 
-export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps) {
+export function RegisterScreen({ onSignIn }: RegisterScreenProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -33,8 +33,22 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
   const [experience, setExperience] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [otp, setOtp] = useState('');
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitMessage, setSubmitMessage] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const [verificationError, setVerificationError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [registered, setRegistered] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown === 0) return;
+    const timer = setTimeout(() => setResendCooldown((remaining) => remaining - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const getFieldError = (field: FieldName, value: string) => {
     switch (field) {
@@ -43,7 +57,7 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
       case 'email':
         return isValidEmail(value) ? '' : 'Enter a valid email address.';
       case 'phone':
-        return value.replace(/\D/g, '').length >= 7
+        return !value.trim() || value.replace(/\D/g, '').length >= 7
           ? ''
           : 'Enter a valid phone number with at least 7 digits.';
       case 'experience':
@@ -60,6 +74,8 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
   const updateField = (field: FieldName, value: string, update: (next: string) => void) => {
     update(value);
     setSubmitMessage('');
+    setRequestError('');
+    if (field === 'email') setVerificationError('');
     if (errors[field]) {
       setErrors((current) => ({ ...current, [field]: getFieldError(field, value) || undefined }));
     }
@@ -75,7 +91,66 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
     setErrors((current) => ({ ...current, [field]: getFieldError(field, value) || undefined }));
   };
 
-  const handleSubmit = () => {
+  const handleRequestOtp = async () => {
+    const emailError = getFieldError('email', email);
+    setErrors((current) => ({ ...current, email: emailError || undefined }));
+    if (emailError) return;
+
+    setIsSubmitting(true);
+    setRequestError('');
+    setVerificationError('');
+    setSubmitMessage('');
+    try {
+      await requestEmailVerification(email.trim());
+      setOtpRequested(true);
+      setOtp('');
+      setResendCooldown(60);
+      setSubmitMessage('Verification code sent. Check your email.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not send the verification code.';
+      setVerificationError(
+        /email.*already\s+(?:register(?:ed)?|exist(?:s)?)|already\s+(?:register(?:ed)?|exist(?:s)?).*email/i.test(message)
+          ? 'This email is already registered. Sign in or try another email.'
+          : message,
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!/^\d{6}$/.test(otp)) {
+      setVerificationError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setIsSubmitting(true);
+    setVerificationError('');
+    try {
+      const token = await verifyEmailOtp(email.trim(), otp);
+      setEmailVerificationToken(token);
+      setSubmitMessage('Email verified. Complete your profile to register.');
+    } catch (error) {
+      setVerificationError(error instanceof Error ? error.message : 'Could not verify the code.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleChangeEmail = () => {
+    setOtpRequested(false);
+    setEmailVerificationToken('');
+    setOtp('');
+    setResendCooldown(0);
+    setVerificationError('');
+    setRequestError('');
+    setSubmitMessage('');
+  };
+
+  const handleSubmit = async () => {
+    if (!emailVerificationToken) {
+      setRequestError('Verify your email before creating your account.');
+      return;
+    }
     const nextErrors: FieldErrors = {
       name: getFieldError('name', name) || undefined,
       email: getFieldError('email', email) || undefined,
@@ -86,10 +161,31 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
     };
     setErrors(nextErrors);
     setSubmitMessage('');
+    setRequestError('');
     if (Object.values(nextErrors).some(Boolean)) {
       return;
     }
-    setSubmitMessage('Your details look good, but registration is not connected yet. Nothing was submitted or saved.');
+    setIsSubmitting(true);
+    try {
+      await registerEmployee({
+        fullName: name.trim(),
+        email: email.trim(),
+        emailVerificationToken,
+        password,
+        phoneNumber: phone.trim(),
+        employeeId: employeeId.trim(),
+        designation: designation.trim(),
+        branch: branch.trim(),
+        department: department.trim(),
+        experience: experience.trim(),
+      });
+      setRegistered(true);
+      setSubmitMessage('Your account was submitted for admin approval.');
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'Registration failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -115,7 +211,7 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
         <View style={styles.accountCopy}>
           <Text style={styles.accountTitle}>Plotline Account</Text>
           <Text style={styles.accountDescription}>
-            Name, email, and phone number are required.
+            Verify your email, then submit your employee profile for approval.
           </Text>
         </View>
       </View>
@@ -135,6 +231,7 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
         label="Gmail / Email"
         onBlur={() => validateField('email', email)}
         onChangeText={(value) => updateField('email', value, setEmail)}
+        editable={!otpRequested && !emailVerificationToken}
         placeholder="name@gmail.com"
         required
         value={email}
@@ -142,11 +239,10 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
       />
       <FormField
         keyboardType="phone-pad"
-        label="Phone number"
+        label="Phone number (optional)"
         onBlur={() => validateField('phone', phone)}
         onChangeText={(value) => updateField('phone', value, setPhone)}
         placeholder="+1 512 555 0149"
-        required
         value={phone}
         error={errors.phone}
       />
@@ -154,8 +250,62 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
       <View style={styles.verificationBox}>
         <Text style={styles.verificationTitle}>Email verification</Text>
         <Text style={styles.verificationCopy}>
-          Code delivery and verification will be added when the API is available.
+          {emailVerificationToken
+            ? 'Your email address is verified.'
+            : 'Verify your email address before submitting your profile.'}
         </Text>
+        {!emailVerificationToken ? (
+          <>
+            {otpRequested ? (
+              <>
+                <FormField
+                  keyboardType="number-pad"
+                  label="6-digit verification code"
+                  maxLength={6}
+                  onChangeText={(value) => {
+                    setOtp(value.replace(/\D/g, ''));
+                    setVerificationError('');
+                  }}
+                  placeholder="Enter code"
+                  value={otp}
+                />
+                <View style={styles.verificationActions}>
+                  <PrimaryButton
+                    disabled={isSubmitting}
+                    label={isSubmitting ? 'Verifying...' : 'Verify email'}
+                    onPress={handleVerifyOtp}
+                  />
+                  <PrimaryButton
+                    disabled={isSubmitting || resendCooldown > 0}
+                    label={resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend code'}
+                    onPress={handleRequestOtp}
+                  />
+                </View>
+              </>
+            ) : (
+              <PrimaryButton
+                disabled={isSubmitting}
+                label={isSubmitting ? 'Sending code...' : 'Send verification code'}
+                onPress={handleRequestOtp}
+              />
+            )}
+          </>
+        ) : null}
+        {verificationError ? (
+          <View style={styles.verificationError}>
+            <CircleAlert color={colors.error} size={16} strokeWidth={1.8} />
+            <Text accessibilityRole="alert" style={styles.verificationErrorText}>
+              {verificationError}
+            </Text>
+          </View>
+        ) : null}
+        {otpRequested || emailVerificationToken ? (
+          <Pressable accessibilityRole="button" onPress={handleChangeEmail} style={styles.changeEmailButton}>
+            <Text style={styles.changeEmailText}>
+              {emailVerificationToken ? 'Verify a different email' : 'Change email'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <FormField label="Employee ID (optional)" onChangeText={setEmployeeId} placeholder="PLT-0" value={employeeId} />
@@ -195,17 +345,19 @@ export function RegisterScreen({ onSignIn, onGoogleSignUp }: RegisterScreenProps
       <Text style={styles.pendingNote}>
         Accounts start as Pending Approval until verified by your branch Admin.
       </Text>
-      <PrimaryButton label="Submit for Approval" onPress={handleSubmit} />
+      <PrimaryButton
+        disabled={isSubmitting || registered || !emailVerificationToken}
+        label={
+          registered
+            ? 'Account submitted'
+            : isSubmitting
+              ? 'Submitting...'
+              : 'Submit for Approval'
+        }
+        onPress={handleSubmit}
+      />
+      {requestError ? <Text accessibilityRole="alert" style={styles.requestError}>{requestError}</Text> : null}
       {submitMessage ? <Text style={styles.submitMessage}>{submitMessage}</Text> : null}
-      <View style={styles.divider}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>or</Text>
-        <View style={styles.dividerLine} />
-      </View>
-      <GoogleButton label="Sign up with Google" onPress={onGoogleSignUp} />
-      <Text style={styles.demoNotice}>
-        Demo mode: Google sign-up and employee account creation are not connected yet.
-      </Text>
     </AuthCard>
   );
 }
@@ -307,6 +459,37 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     marginTop: 4,
   },
+  verificationActions: {
+    gap: 10,
+  },
+  verificationError: {
+    alignItems: 'flex-start',
+    backgroundColor: '#FEF3F2',
+    borderColor: '#FECDCA',
+    borderRadius: 9,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  verificationErrorText: {
+    color: colors.error,
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  changeEmailButton: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    paddingVertical: 4,
+  },
+  changeEmailText: {
+    color: colors.green,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   pendingNote: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: 12,
@@ -316,8 +499,8 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     padding: 12,
   },
-  demoNotice: {
-    color: colors.muted,
+  requestError: {
+    color: colors.error,
     fontSize: 12,
     lineHeight: 17,
     marginTop: 14,
@@ -327,21 +510,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 10,
-  },
-  divider: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
-    marginTop: 18,
-  },
-  dividerLine: {
-    backgroundColor: colors.border,
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    color: colors.muted,
-    fontSize: 12,
   },
 });

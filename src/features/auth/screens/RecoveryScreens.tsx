@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AuthCard } from '../../../components/AuthCard';
 import { FormField } from '../../../components/FormField';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { colors } from '../../../theme';
+import { requestPasswordReset, resetPassword, verifyResetOtp } from '../../../api/authApi';
 import { isValidEmail } from '../authUtils';
 
 type ForgotPasswordScreenProps = {
   onBack: () => void;
-  onContinue: (email: string) => void;
+  onContinue: (email: string, resetToken: string) => void;
 };
 
 export function ForgotPasswordScreen({
@@ -17,14 +18,53 @@ export function ForgotPasswordScreen({
 }: ForgotPasswordScreenProps) {
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [requestError, setRequestError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleContinue = () => {
+  useEffect(() => {
+    if (resendCooldown === 0) return;
+    const timer = setTimeout(() => setResendCooldown((remaining) => remaining - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const handleContinue = async () => {
     if (!isValidEmail(email)) {
       setEmailError('Enter a valid email address.');
       return;
     }
     setEmailError('');
-    onContinue(email.trim());
+    setRequestError('');
+    setIsSubmitting(true);
+    try {
+      await requestPasswordReset(email.trim());
+      setOtpRequested(true);
+      setOtp('');
+      setResendCooldown(60);
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'Could not send a reset code.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!/^\d{6}$/.test(otp)) {
+      setRequestError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setRequestError('');
+    setIsSubmitting(true);
+    try {
+      const token = await verifyResetOtp(email.trim(), otp);
+      onContinue(email.trim(), token);
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'Could not verify the reset code.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -36,11 +76,9 @@ export function ForgotPasswordScreen({
       <Text style={styles.description}>
         Enter your registered work email to start the recovery flow.
       </Text>
-      <Text style={styles.demoNotice}>
-        Recovery email delivery and verification are not connected in this demo.
-      </Text>
       <FormField
         autoCapitalize="none"
+        editable={!otpRequested}
         keyboardType="email-address"
         label="Work email"
         onBlur={() => setEmailError(email && !isValidEmail(email) ? 'Enter a valid email address.' : '')}
@@ -52,19 +90,60 @@ export function ForgotPasswordScreen({
         value={email}
         error={emailError}
       />
-      <PrimaryButton label="Send Recovery Code" onPress={handleContinue} />
+      {otpRequested ? (
+        <>
+          <FormField
+            keyboardType="number-pad"
+            label="6-digit reset code"
+            maxLength={6}
+            onChangeText={(value) => {
+              setOtp(value.replace(/\D/g, ''));
+              setRequestError('');
+            }}
+            placeholder="Enter code"
+            value={otp}
+          />
+          <View style={styles.recoveryActions}>
+            <PrimaryButton
+              disabled={isSubmitting}
+              label={isSubmitting ? 'Verifying...' : 'Verify reset code'}
+              onPress={handleVerifyOtp}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isSubmitting || resendCooldown > 0 }}
+              disabled={isSubmitting || resendCooldown > 0}
+              onPress={handleContinue}
+              style={styles.resendButton}
+            >
+              <Text style={[styles.resendText, (isSubmitting || resendCooldown > 0) && styles.resendDisabled]}>
+                {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend reset code'}
+              </Text>
+            </Pressable>
+          </View>
+        </>
+      ) : (
+        <PrimaryButton
+          disabled={isSubmitting}
+          label={isSubmitting ? 'Sending code...' : 'Send Recovery Code'}
+          onPress={handleContinue}
+        />
+      )}
+      {requestError ? <Text accessibilityRole="alert" style={styles.requestError}>{requestError}</Text> : null}
     </AuthCard>
   );
 }
 
 type SetNewPasswordScreenProps = {
   email: string;
+  resetToken: string;
   onBack: () => void;
   onDone: () => void;
 };
 
 export function SetNewPasswordScreen({
   email,
+  resetToken,
   onBack,
   onDone,
 }: SetNewPasswordScreenProps) {
@@ -72,9 +151,10 @@ export function SetNewPasswordScreen({
   const [confirmation, setConfirmation] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [confirmationError, setConfirmationError] = useState('');
-  const [submitMessage, setSubmitMessage] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const nextPasswordError = password.length >= 6 ? '' : 'Password must be at least 6 characters.';
     const nextConfirmationError =
       confirmation && confirmation === password ? '' : 'Passwords do not match.';
@@ -83,7 +163,17 @@ export function SetNewPasswordScreen({
     if (nextPasswordError || nextConfirmationError) {
       return;
     }
-    setSubmitMessage('Password reset is not connected yet. Your password has not been changed.');
+    setRequestError('');
+    setIsSubmitting(true);
+    try {
+      await resetPassword(email, resetToken, password, confirmation);
+      Alert.alert('Password updated', 'Your password has been changed.');
+      onDone();
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'Could not reset your password.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -95,15 +185,11 @@ export function SetNewPasswordScreen({
       <Text style={styles.description}>
         Set a new password for {email || 'your account'}.
       </Text>
-      <Text style={styles.demoNotice}>
-        Demo only: no recovery code was sent or verified, and changes will not be saved.
-      </Text>
       <FormField
         label="New password"
         onBlur={() => setPasswordError(password.length >= 6 ? '' : 'Password must be at least 6 characters.')}
         onChangeText={(value) => {
           setPassword(value);
-          setSubmitMessage('');
           if (passwordError) {
             setPasswordError(value.length >= 6 ? '' : 'Password must be at least 6 characters.');
           }
@@ -124,7 +210,6 @@ export function SetNewPasswordScreen({
         }
         onChangeText={(value) => {
           setConfirmation(value);
-          setSubmitMessage('');
           if (confirmationError) {
             setConfirmationError(value && value === password ? '' : 'Passwords do not match.');
           }
@@ -135,15 +220,12 @@ export function SetNewPasswordScreen({
         value={confirmation}
         error={confirmationError}
       />
-      <PrimaryButton label="Save New Password" onPress={handleSave} />
-      {submitMessage ? (
-        <Text style={styles.submitMessage}>{submitMessage}</Text>
-      ) : null}
-      {submitMessage ? (
-        <Pressable accessibilityRole="button" onPress={onDone} style={styles.doneButton}>
-          <Text style={styles.doneText}>Back to Sign In</Text>
-        </Pressable>
-      ) : null}
+      <PrimaryButton
+        disabled={isSubmitting}
+        label={isSubmitting ? 'Saving...' : 'Save New Password'}
+        onPress={handleSave}
+      />
+      {requestError ? <Text accessibilityRole="alert" style={styles.requestError}>{requestError}</Text> : null}
     </AuthCard>
   );
 }
@@ -171,29 +253,25 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     marginTop: 6,
   },
-  demoNotice: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 10,
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 18,
-    padding: 11,
+  recoveryActions: {
+    gap: 8,
   },
-  submitMessage: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 12,
+  resendButton: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
   },
-  doneButton: {
-    alignSelf: 'flex-start',
-    marginTop: 12,
-    paddingVertical: 5,
-  },
-  doneText: {
+  resendText: {
     color: colors.green,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
+  },
+  resendDisabled: {
+    color: colors.muted,
+  },
+  requestError: {
+    color: colors.error,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 12,
   },
 });

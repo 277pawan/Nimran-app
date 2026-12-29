@@ -10,6 +10,7 @@ import {
 } from "lucide-react-native";
 import { colors } from "../../theme";
 import { HomeScreen } from "./screens/HomeScreen";
+import { PropertyInventoryScreen } from "./screens/PropertyInventoryScreen";
 import { TabPlaceholderScreen } from "./screens/TabPlaceholderScreen";
 
 export type DashboardTab = "Home" | "Leads" | "Meetings" | "Plots" | "Account";
@@ -86,6 +87,8 @@ export function DashboardNavigator({
             displayName={displayName}
             onViewCalendar={() => setActiveTab("Meetings")}
           />
+        ) : activeTab === "Plots" ? (
+          <PropertyInventoryScreen />
         ) : (
           <TabPlaceholderScreen
             onSignOut={activeTab === "Account" ? onSignOut : undefined}

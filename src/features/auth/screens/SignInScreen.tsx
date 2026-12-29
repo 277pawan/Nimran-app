@@ -1,33 +1,35 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AuthCard } from '../../../components/AuthCard';
-import { FormField } from '../../../components/FormField';
-import { GoogleButton } from '../../../components/GoogleButton';
-import { PrimaryButton } from '../../../components/PrimaryButton';
-import { colors } from '../../../theme';
-import { isValidEmail } from '../authUtils';
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AuthCard } from "../../../components/AuthCard";
+import { FormField } from "../../../components/FormField";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { colors } from "../../../theme";
+import { isValidEmail } from "../authUtils";
 
 type SignInScreenProps = {
   onRegister: () => void;
   onForgotPassword: () => void;
-  onSignIn: (email: string) => void;
-  onGoogleSignIn: () => void;
+  onSignIn: (email: string, password: string) => Promise<void>;
 };
 
 export function SignInScreen({
   onRegister,
   onForgotPassword,
   onSignIn,
-  onGoogleSignIn,
 }: SignInScreenProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [requestError, setRequestError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSignIn = () => {
-    const nextEmailError = isValidEmail(email) ? '' : 'Enter a valid email address.';
-    const nextPasswordError = password.length >= 6 ? '' : 'Password must be at least 6 characters.';
+  const handleSignIn = async () => {
+    const nextEmailError = isValidEmail(email)
+      ? ""
+      : "Enter a valid email address.";
+    const nextPasswordError =
+      password.length >= 6 ? "" : "Password must be at least 6 characters.";
     setEmailError(nextEmailError);
     setPasswordError(nextPasswordError);
 
@@ -35,7 +37,19 @@ export function SignInScreen({
       return;
     }
 
-    onSignIn(email.trim());
+    setIsSubmitting(true);
+    setRequestError("");
+    try {
+      await onSignIn(email.trim(), password);
+    } catch (error) {
+      setRequestError(
+        error instanceof Error
+          ? error.message
+          : "Sign in failed. Please try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -44,7 +58,11 @@ export function SignInScreen({
         <View style={[styles.tab, styles.activeTab]}>
           <Text style={styles.activeTabText}>Sign In</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onRegister} style={styles.tab}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRegister}
+          style={styles.tab}
+        >
           <Text style={styles.tabText}>Register</Text>
         </Pressable>
       </View>
@@ -59,10 +77,17 @@ export function SignInScreen({
           autoCapitalize="none"
           keyboardType="email-address"
           label="Work email"
-          onBlur={() => setEmailError(isValidEmail(email) ? '' : 'Enter a valid email address.')}
+          onBlur={() =>
+            setEmailError(
+              isValidEmail(email) ? "" : "Enter a valid email address.",
+            )
+          }
           onChangeText={(value) => {
             setEmail(value);
-            if (emailError) setEmailError(isValidEmail(value) ? '' : 'Enter a valid email address.');
+            if (emailError)
+              setEmailError(
+                isValidEmail(value) ? "" : "Enter a valid email address.",
+              );
           }}
           placeholder="name@company.com"
           value={email}
@@ -76,11 +101,21 @@ export function SignInScreen({
         </View>
         <FormField
           label=""
-          onBlur={() => setPasswordError(password.length >= 6 ? '' : 'Password must be at least 6 characters.')}
+          onBlur={() =>
+            setPasswordError(
+              password.length >= 6
+                ? ""
+                : "Password must be at least 6 characters.",
+            )
+          }
           onChangeText={(value) => {
             setPassword(value);
             if (passwordError) {
-              setPasswordError(value.length >= 6 ? '' : 'Password must be at least 6 characters.');
+              setPasswordError(
+                value.length >= 6
+                  ? ""
+                  : "Password must be at least 6 characters.",
+              );
             }
           }}
           placeholder="Enter your password"
@@ -88,53 +123,52 @@ export function SignInScreen({
           value={password}
           error={passwordError}
         />
-        <PrimaryButton label="Sign In" onPress={handleSignIn} />
+        <PrimaryButton
+          disabled={isSubmitting}
+          label={isSubmitting ? "Signing In..." : "Sign In"}
+          onPress={handleSignIn}
+        />
       </View>
-
-      <View style={styles.divider}>
-        <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>or</Text>
-        <View style={styles.dividerLine} />
-      </View>
-      <GoogleButton label="Continue with Google" onPress={onGoogleSignIn} />
-      <Text style={styles.demoNotice}>
-        Demo mode: email sign-in is locally validated. Google sign-in and account services are not connected yet.
-      </Text>
+      {requestError ? (
+        <Text accessibilityRole="alert" style={styles.requestError}>
+          {requestError}
+        </Text>
+      ) : null}
     </AuthCard>
   );
 }
 
 const styles = StyleSheet.create({
   tabs: {
-    backgroundColor: '#E8ECF1',
+    backgroundColor: "#E8ECF1",
     borderRadius: 12,
-    flexDirection: 'row',
+    flexDirection: "row",
     marginBottom: 24,
     padding: 4,
   },
   tab: {
-    alignItems: 'center',
+    alignItems: "center",
     borderRadius: 9,
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: "center",
     minHeight: 40,
   },
   activeTab: {
     backgroundColor: colors.white,
   },
   tabText: {
-    color: '#334155',
+    color: "#334155",
     fontSize: 13,
   },
   activeTabText: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   title: {
     color: colors.text,
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: -0.4,
   },
   description: {
@@ -147,10 +181,9 @@ const styles = StyleSheet.create({
     marginTop: 25,
   },
   passwordHeading: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 7,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
   label: {
     color: colors.text,
@@ -159,31 +192,12 @@ const styles = StyleSheet.create({
   link: {
     color: colors.green,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
-  demoNotice: {
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    color: colors.muted,
+  requestError: {
+    color: colors.error,
     fontSize: 12,
     lineHeight: 18,
-    marginTop: 20,
-    paddingTop: 15,
-  },
-  divider: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
-    marginTop: 18,
-  },
-  dividerLine: {
-    backgroundColor: colors.border,
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    color: colors.muted,
-    fontSize: 12,
+    marginTop: 12,
   },
 });

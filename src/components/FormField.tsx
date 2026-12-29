@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -7,8 +7,8 @@ import {
   View,
   type KeyboardTypeOptions,
   type TextInputProps,
-} from 'react-native';
-import { colors } from '../theme';
+} from "react-native";
+import { colors } from "../theme";
 
 type FormFieldProps = TextInputProps & {
   label: string;
@@ -39,30 +39,40 @@ export function FormField({
         <TextInput
           {...inputProps}
           accessibilityLabel={label || undefined}
-          autoCapitalize={inputProps.autoCapitalize ?? 'none'}
+          autoCapitalize={inputProps.autoCapitalize ?? "none"}
           placeholderTextColor={colors.muted}
           secureTextEntry={secureToggle ? isSecure : secureTextEntry}
-          style={[styles.input, error ? styles.inputError : null, secureToggle && styles.secureInput]}
+          style={[
+            styles.input,
+            error ? styles.inputError : null,
+            secureToggle && styles.secureInput,
+          ]}
         />
         {secureToggle ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isVisible ? 'Hide password' : 'Show password'}
+            accessibilityLabel={isVisible ? "Hide password" : "Show password"}
             onPress={() => setIsVisible((visible) => !visible)}
             style={styles.visibilityButton}
           >
-            <Text style={styles.visibilityText}>{isVisible ? 'Hide' : 'Show'}</Text>
+            <Text style={styles.visibilityText}>
+              {isVisible ? "Hide" : "Show"}
+            </Text>
           </Pressable>
         ) : null}
       </View>
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   field: {
-    marginBottom: 16,
+    marginBottom: 10,
   },
   label: {
     color: colors.text,
@@ -73,7 +83,7 @@ const styles = StyleSheet.create({
     color: colors.error,
   },
   inputRow: {
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   input: {
     backgroundColor: colors.surface,
@@ -98,15 +108,15 @@ const styles = StyleSheet.create({
     paddingRight: 60,
   },
   visibilityButton: {
-    alignItems: 'center',
+    alignItems: "center",
     height: 46,
-    justifyContent: 'center',
-    position: 'absolute',
+    justifyContent: "center",
+    position: "absolute",
     right: 12,
   },
   visibilityText: {
     color: colors.muted,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
 });

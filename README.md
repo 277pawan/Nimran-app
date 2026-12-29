@@ -2,7 +2,7 @@
 
 An Expo and React Native starter for the Plotline employee sign-in, registration, and password recovery experience. It is designed to run on a physical Android phone with Expo Go; an Android emulator is not required.
 
-> **Backend status:** This is a UI prototype. Email/password sign-in, Google sign-in/sign-up, registration, email verification, and password recovery are not connected to a backend. For preview navigation, enter any valid email and a password of at least 6 characters; the Google buttons also enter demo mode and do not authenticate with Google. Validation messages appear inline, and no account data is sent or saved.
+> **Backend status:** Email/password sign-in, registration, email verification, and password recovery call the API configured below. Google sign-in/sign-up remains a demo and does not authenticate with Google.
 
 ## Requirements
 
@@ -127,16 +127,29 @@ Cloud builds require an Expo account and the first build may ask to configure An
 │   │   └── dashboard/
 │   │       ├── DashboardNavigator.tsx
 │   │       ├── data/             # Clearly marked sample dashboard data
-│   │       └── screens/          # Home preview and placeholder tabs
+│   │       └── screens/          # Home preview, live property inventory, and placeholders
+│   ├── api/                      # Auth and property/plot inventory requests
 │   └── theme.ts                  # Shared colors
 └── README.md
 ```
 
 The Plotline mark in the app header is a temporary, code-drawn placeholder. Replace it and the Expo starter images in `assets/` with approved brand assets before release.
 
-The dashboard currently includes sample KPI cards, a schedule preview, and Home, Leads, Meetings, Plots, and Account tabs. Home displays sample data; the other tabs are placeholders. The Google mark is presentational only until Google OAuth is configured.
+The dashboard includes sample KPI cards and a schedule preview on Home, plus Home, Leads, Meetings, Plots, and Account tabs. The Plots tab loads paginated property and plot inventory from the API; Leads, Meetings, and Account remain placeholders. The Google mark is presentational only until Google OAuth is configured.
 
 ## Connecting a backend
 
-Keep API calls out of presentation components as the backend is added. A good next step is an `src/features/auth/services/` module for sign-in, registration, requesting a recovery email, and resetting a password, plus typed request/response models. Replace the demo messages only when those endpoints and recovery-code verification are available. Do not treat the current local form validation as authentication or persist real passwords in the app.
+The auth API uses `EXPO_PUBLIC_API_BASE_URL` and sends requests to `/api/auth/...`. Create a root `.env.local` file (ignored by git) before starting Expo:
+
+```env
+EXPO_PUBLIC_API_BASE_URL=http://192.168.1.10:5000
+```
+
+Replace the example address with the computer's reachable IP. For a physical phone over Wi-Fi, connect the phone and computer to the same network, make the backend listen on `0.0.0.0:5000`, and allow port 5000 through the computer's firewall. Do not use `localhost` or `127.0.0.1` from a physical phone; those addresses refer to the phone itself.
+
+For a USB-connected Android phone, forward the backend port with `adb reverse tcp:5000 tcp:5000` and use `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:5000`. For an Android emulator, use `http://10.0.2.2:5000`. Restart Expo after changing `.env.local` so the updated value is loaded.
+
+The Plots tab calls `GET /api/properties?page=1&limit=20&search=...` and `GET /api/plots?property=<propertyId>&page=1&limit=20&search=...`; it adds `booking_status` when a status filter is selected. Requests include the stored bearer token when available. Property cards support `images`/`image` fields and show a built-in fallback when the API does not provide images. Plot actions use `POST /api/plots/<plotId>/lock`, `DELETE /api/plots/<plotId>/lock`, and `PUT /api/plots/<plotId>` with `{"booking_status":"booked"}`. Lock conflicts refresh the plot status; countdowns use `lock_expires_at` and the HTTP `Date` header when available. The lock endpoint takes no note/body, so the UI does not offer an unsaved hold-note field.
+
+In development, auth requests log the method, endpoint, response status, and duration (or connection error) in the Expo/Metro terminal. Request bodies and credentials are not logged. Keep API calls out of presentation components as the backend grows, and do not treat local form validation as authentication.
 # Nimran-app
