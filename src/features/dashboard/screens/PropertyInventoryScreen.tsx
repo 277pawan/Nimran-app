@@ -48,11 +48,7 @@ import {
 import { colors } from "../../../theme";
 import {
   formatIsoDateInput,
-  isValidEmail,
-  isValidIndianMobileNumber,
   isValidIsoDate,
-  normalizeIndianMobileNumber,
-  sanitizeIndianMobileInput,
 } from "../../../utils/validation";
 
 const PAGE_SIZE = 20;
@@ -869,11 +865,7 @@ function PlotDetailSheet({
                   <View style={styles.bookingDetailGrid}>
                     <DetailValue
                       label="Buyer name"
-                      value={
-                        plot.booking.buyerFullName ||
-                        plot.booking.client?.customerName ||
-                        "Not provided"
-                      }
+                      value={plot.booking.client?.customerName || "Not provided"}
                     />
                     {plot.booking.client?.customerName ? (
                       <DetailValue
@@ -883,19 +875,11 @@ function PlotDetailSheet({
                     ) : null}
                     <DetailValue
                       label="Buyer phone"
-                      value={
-                        plot.booking.buyerPhone ||
-                        plot.booking.client?.phoneNumber ||
-                        "Not provided"
-                      }
+                      value={plot.booking.client?.phoneNumber || "Not provided"}
                     />
                     <DetailValue
                       label="Buyer email"
-                      value={
-                        plot.booking.buyerEmail ||
-                        plot.booking.client?.email ||
-                        "Not provided"
-                      }
+                      value={plot.booking.client?.email || "Not provided"}
                     />
                     <DetailValue
                       label="Billing address"
@@ -1180,9 +1164,6 @@ function PlotBookingForm({
   );
   const [clientsLoading, setClientsLoading] = useState(false);
   const [clientsLoadingMore, setClientsLoadingMore] = useState(false);
-  const [buyerFullName, setBuyerFullName] = useState("");
-  const [buyerPhone, setBuyerPhone] = useState("");
-  const [buyerEmail, setBuyerEmail] = useState("");
   const [billingAddress, setBillingAddress] = useState("");
   const [discount, setDiscount] = useState("0");
   const [advancePaid, setAdvancePaid] = useState("0");
@@ -1293,9 +1274,6 @@ function PlotBookingForm({
 
   const chooseClient = (client: SalesClient) => {
     setSelectedClient(client);
-    setBuyerFullName(client.customerName);
-    setBuyerPhone(normalizeIndianMobileNumber(client.phoneNumber));
-    setBuyerEmail(client.email ?? "");
     setPickerOpen(false);
     setFormError("");
   };
@@ -1304,18 +1282,6 @@ function PlotBookingForm({
     if (submitInProgress.current || successMessage) return;
     if (!selectedClient) {
       setFormError("Select an existing client to book this plot.");
-      return;
-    }
-    if (!buyerFullName.trim() || !buyerPhone.trim()) {
-      setFormError("Buyer full name and phone are required.");
-      return;
-    }
-    if (!isValidIndianMobileNumber(buyerPhone)) {
-      setFormError("Enter a valid 10-digit Indian buyer mobile number.");
-      return;
-    }
-    if (buyerEmail.trim() && !isValidEmail(buyerEmail)) {
-      setFormError("Enter a valid buyer email address.");
       return;
     }
     const parsedDiscount = Number(discount || "0");
@@ -1339,9 +1305,6 @@ function PlotBookingForm({
     try {
       const booked = await onSubmit({
         client: selectedClient.id,
-        buyerFullName,
-        buyerPhone,
-        buyerEmail: buyerEmail || undefined,
         billingAddress: billingAddress || undefined,
         discount: parsedDiscount,
         advancePaid: parsedAdvance,
@@ -1555,29 +1518,22 @@ function PlotBookingForm({
                 ) : null}
               </View>
 
-              <BookingField
-                label="Buyer full name"
-                onChangeText={setBuyerFullName}
-                placeholder="Full name"
-                value={buyerFullName}
-              />
-              <BookingField
-                label="Buyer phone"
-                keyboardType="phone-pad"
-                onChangeText={(value) =>
-                  setBuyerPhone(sanitizeIndianMobileInput(value))
-                }
-                placeholder="10-digit mobile number"
-                value={buyerPhone}
-              />
-              <BookingField
-                label="Buyer email"
-                keyboardType="email-address"
-                onChangeText={setBuyerEmail}
-                maxLength={254}
-                placeholder="Email address"
-                value={buyerEmail}
-              />
+              {selectedClient ? (
+                <View style={styles.bookingDetailGrid}>
+                  <DetailValue
+                    label="Buyer name"
+                    value={selectedClient.customerName}
+                  />
+                  <DetailValue
+                    label="Buyer phone"
+                    value={selectedClient.phoneNumber}
+                  />
+                  <DetailValue
+                    label="Buyer email"
+                    value={selectedClient.email || "Not provided"}
+                  />
+                </View>
+              ) : null}
               <BookingField
                 label="Billing address"
                 onChangeText={setBillingAddress}

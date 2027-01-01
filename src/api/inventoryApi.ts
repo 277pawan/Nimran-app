@@ -1,9 +1,5 @@
 import { API_BASE_URL, getAuthToken } from "./authApi";
-import {
-  isValidEmail,
-  isValidIndianMobileNumber,
-  isValidIsoDate,
-} from "../utils/validation";
+import { isValidIsoDate } from "../utils/validation";
 
 export type Pagination = {
   page: number;
@@ -37,9 +33,6 @@ export type PlotBookingClient = {
 
 export type PlotBooking = {
   client?: PlotBookingClient;
-  buyerFullName?: string;
-  buyerPhone?: string;
-  buyerEmail?: string;
   billingAddress?: string;
   discount?: number;
   advancePaid?: number;
@@ -88,10 +81,7 @@ export type PlotPage = {
 };
 
 export type PlotBookingInput = {
-  client?: string;
-  buyerFullName?: string;
-  buyerPhone?: string;
-  buyerEmail?: string;
+  client: string;
   billingAddress?: string;
   discount?: number;
   advancePaid?: number;
@@ -208,9 +198,6 @@ function parsePlotBooking(value: unknown): PlotBooking | undefined {
     : undefined;
   return {
     client,
-    buyerFullName: optionalString(value.buyer_full_name),
-    buyerPhone: optionalString(value.buyer_phone),
-    buyerEmail: optionalString(value.buyer_email),
     billingAddress: optionalString(value.billing_address),
     discount: optionalNumber(value.discount),
     advancePaid: optionalNumber(value.advance_paid),
@@ -419,24 +406,19 @@ export async function releasePlotLock(plotId: string): Promise<Plot> {
 }
 
 export async function bookPlot(plotId: string, input: PlotBookingInput): Promise<Plot> {
-  if (input.buyerPhone && !isValidIndianMobileNumber(input.buyerPhone.trim())) {
-    throw new Error("Enter a valid 10-digit Indian buyer mobile number.");
-  }
-  if (input.buyerEmail?.trim() && !isValidEmail(input.buyerEmail)) {
-    throw new Error("Enter a valid buyer email address.");
+  const clientId = input.client.trim();
+  if (!clientId) {
+    throw new Error("Select an existing client to book this plot.");
   }
   if (input.nextDueDate?.trim() && !isValidIsoDate(input.nextDueDate.trim())) {
     throw new Error("Enter the next due date as a valid YYYY-MM-DD date.");
   }
   const body: Record<string, unknown> = {
+    client: clientId,
     payment_mode: input.paymentMode,
     discount: input.discount ?? 0,
     advance_paid: input.advancePaid ?? 0,
   };
-  if (input.client) body.client = input.client;
-  if (input.buyerFullName?.trim()) body.buyer_full_name = input.buyerFullName.trim();
-  if (input.buyerPhone?.trim()) body.buyer_phone = input.buyerPhone.trim();
-  if (input.buyerEmail?.trim()) body.buyer_email = input.buyerEmail.trim();
   if (input.billingAddress?.trim()) body.billing_address = input.billingAddress.trim();
   if (input.nextDueDate?.trim()) body.next_due_date = input.nextDueDate.trim();
   if (input.receiptReference?.trim()) body.receipt_reference = input.receiptReference.trim();
