@@ -10,10 +10,11 @@ import {
 } from "lucide-react-native";
 import { colors } from "../../theme";
 import { HomeScreen } from "./screens/HomeScreen";
+import { ClientsScreen } from "./screens/ClientsScreen";
 import { PropertyInventoryScreen } from "./screens/PropertyInventoryScreen";
 import { TabPlaceholderScreen } from "./screens/TabPlaceholderScreen";
 
-export type DashboardTab = "Home" | "Leads" | "Meetings" | "Plots" | "Account";
+export type DashboardTab = "Home" | "Clients" | "Meetings" | "Plots" | "Account";
 
 type DashboardNavigatorProps = {
   displayName: string;
@@ -22,10 +23,10 @@ type DashboardNavigatorProps = {
 
 const tabs: {
   label: DashboardTab;
-  icon: "home" | "leads" | "meetings" | "plots" | "account";
+  icon: "home" | "clients" | "meetings" | "plots" | "account";
 }[] = [
   { label: "Home", icon: "home" },
-  { label: "Leads", icon: "leads" },
+  { label: "Clients", icon: "clients" },
   { label: "Meetings", icon: "meetings" },
   { label: "Plots", icon: "plots" },
   { label: "Account", icon: "account" },
@@ -33,7 +34,7 @@ const tabs: {
 
 const tabIcons = {
   home: LayoutDashboard,
-  leads: UsersRound,
+  clients: UsersRound,
   meetings: CalendarDays,
   plots: Map,
   account: UserRound,
@@ -89,6 +90,8 @@ export function DashboardNavigator({
           />
         ) : activeTab === "Plots" ? (
           <PropertyInventoryScreen />
+        ) : activeTab === "Clients" ? (
+          <ClientsScreen />
         ) : (
           <TabPlaceholderScreen
             onSignOut={activeTab === "Account" ? onSignOut : undefined}

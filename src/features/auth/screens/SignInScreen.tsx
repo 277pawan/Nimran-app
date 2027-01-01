@@ -69,7 +69,7 @@ export function SignInScreen({
 
       <Text style={styles.title}>Sign in to your account</Text>
       <Text style={styles.description}>
-        Access assigned client leads, plot inventory, and sales commissions.
+        Access your assigned clients, plot inventory, and sales commissions.
       </Text>
 
       <View style={styles.form}>

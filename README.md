@@ -127,15 +127,15 @@ Cloud builds require an Expo account and the first build may ask to configure An
 │   │   └── dashboard/
 │   │       ├── DashboardNavigator.tsx
 │   │       ├── data/             # Clearly marked sample dashboard data
-│   │       └── screens/          # Home preview, live property inventory, and placeholders
-│   ├── api/                      # Auth and property/plot inventory requests
+│   │       └── screens/          # Home, clients, property inventory, and placeholders
+│   ├── api/                      # Auth, clients, and property/plot requests
 │   └── theme.ts                  # Shared colors
 └── README.md
 ```
 
 The Plotline mark in the app header is a temporary, code-drawn placeholder. Replace it and the Expo starter images in `assets/` with approved brand assets before release.
 
-The dashboard includes sample KPI cards and a schedule preview on Home, plus Home, Leads, Meetings, Plots, and Account tabs. The Plots tab loads paginated property and plot inventory from the API; Leads, Meetings, and Account remain placeholders. The Google mark is presentational only until Google OAuth is configured.
+The dashboard includes sample KPI cards and a schedule preview on Home, plus Home, Clients, Meetings, Plots, and Account tabs. Clients and Plots load live API data; Meetings and Account remain placeholders. The Google mark is presentational only until Google OAuth is configured.
 
 ## Connecting a backend
 
@@ -149,7 +149,9 @@ Replace the example address with the computer's reachable IP. For a physical pho
 
 For a USB-connected Android phone, forward the backend port with `adb reverse tcp:5000 tcp:5000` and use `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:5000`. For an Android emulator, use `http://10.0.2.2:5000`. Restart Expo after changing `.env.local` so the updated value is loaded.
 
-The Plots tab calls `GET /api/properties?page=1&limit=20&search=...` and `GET /api/plots?property=<propertyId>&page=1&limit=20&search=...`; it adds `booking_status` when a status filter is selected. Requests include the stored bearer token when available. Property cards support `images`/`image` fields and show a built-in fallback when the API does not provide images. Plot actions use `POST /api/plots/<plotId>/lock`, `DELETE /api/plots/<plotId>/lock`, and `PUT /api/plots/<plotId>` with `{"booking_status":"booked"}`. Lock conflicts refresh the plot status; countdowns use `lock_expires_at` and the HTTP `Date` header when available. The lock endpoint takes no note/body, so the UI does not offer an unsaved hold-note field.
+The Plots tab calls `GET /api/properties?page=1&limit=20&search=...` and `GET /api/plots?property=<propertyId>&page=1&limit=20&search=...`; it adds `booking_status` when a status filter is selected. Requests include the stored bearer token when available. Property cards support `images`/`image` fields and show a built-in fallback when the API does not provide images. Plot actions use `POST /api/plots/<plotId>/lock`, `DELETE /api/plots/<plotId>/lock`, and `POST /api/plots/<plotId>/book` with buyer, optional client, payment, and billing details. Buyer mobile numbers are validated as 10-digit Indian mobile numbers, entered due dates are restricted to numeric `YYYY-MM-DD`, and optional emails are validated before submission. Booked plot details display the buyer and payment fields returned by the plot API; if the plot list omits them, the details view loads `GET /api/plots/<plotId>`. Lock conflicts refresh the plot status; countdowns use `lock_expires_at` and the HTTP `Date` header when available.
+
+The Clients tab uses `GET /api/clients` for searchable, paginated client lists, `POST /api/clients` to add clients, and `PATCH /api/clients/<clientId>` to update client status and follow-up remarks. New clients require a valid 10-digit Indian mobile number; optional email addresses are validated. The add-client form searches and paginates properties through `GET /api/properties`, preserving selected properties as the search changes. Phone, WhatsApp, and email actions launch the matching device handler. Plot booking opens in its own modal and requires selecting an existing sales client from `/api/clients`; selecting one fills the buyer name, phone, and email, which remain editable before confirming.
 
 In development, auth requests log the method, endpoint, response status, and duration (or connection error) in the Expo/Metro terminal. Request bodies and credentials are not logged. Keep API calls out of presentation components as the backend grows, and do not treat local form validation as authentication.
 # Nimran-app

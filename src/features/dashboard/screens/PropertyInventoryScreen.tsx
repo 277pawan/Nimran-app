@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -15,8 +16,10 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Grid2X2,
   Image as ImageIcon,
   LockKeyhole,
@@ -26,6 +29,8 @@ import {
   Rows3,
   X,
 } from "lucide-react-native";
+import { fetchClients } from "../../../api/clientsApi";
+import type { SalesClient } from "../../../api/clientsApi";
 import {
   bookPlot,
   fetchPlot,
@@ -35,11 +40,20 @@ import {
   lockPlot,
   type Pagination,
   type Plot,
+  type PlotBookingInput,
   type PlotSummary,
   type Property,
   releasePlotLock,
 } from "../../../api/inventoryApi";
 import { colors } from "../../../theme";
+import {
+  formatIsoDateInput,
+  isValidEmail,
+  isValidIndianMobileNumber,
+  isValidIsoDate,
+  normalizeIndianMobileNumber,
+  sanitizeIndianMobileInput,
+} from "../../../utils/validation";
 
 const PAGE_SIZE = 20;
 const statusFilters = ["all", "available", "locked", "booked", "sold"] as const;
@@ -48,18 +62,32 @@ type ViewMode = "grid" | "list";
 type InventoryStatus = "available" | "locked" | "booked" | "sold";
 
 function isInventoryStatus(status: string): status is InventoryStatus {
-  return status === "available" || status === "locked" || status === "booked" || status === "sold";
+  return (
+    status === "available" ||
+    status === "locked" ||
+    status === "booked" ||
+    status === "sold"
+  );
 }
 
-const statusColors: Record<string, { foreground: string; background: string; border: string }> = {
-  available: { foreground: "#087443", background: "#ECF8F1", border: "#A6E5C0" },
+const statusColors: Record<
+  string,
+  { foreground: string; background: string; border: string }
+> = {
+  available: {
+    foreground: "#087443",
+    background: "#ECF8F1",
+    border: "#A6E5C0",
+  },
   locked: { foreground: "#B54708", background: "#FFF8E7", border: "#F6D278" },
   booked: { foreground: "#175CD3", background: "#EFF6FF", border: "#B2D2FF" },
   sold: { foreground: "#475467", background: "#F2F4F7", border: "#D0D5DD" },
 };
 
 function formatCurrency(value?: number) {
-  return value === undefined ? "Not provided" : `₹${value.toLocaleString("en-IN")}`;
+  return value === undefined
+    ? "Not provided"
+    : `₹${value.toLocaleString("en-IN")}`;
 }
 
 function formatNumber(value?: number) {
@@ -70,6 +98,19 @@ function formatCountdown(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+function formatDate(value?: string, includeTime = false) {
+  if (!value) return "Not provided";
+  const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return includeTime ? date.toLocaleString() : date.toLocaleDateString();
+}
+
+function formatPaymentMode(value?: string) {
+  return value
+    ? value.split("_").map(readableStatus).join(" ")
+    : "Not provided";
 }
 
 function readableStatus(status: string) {
@@ -127,7 +168,8 @@ function EmptyImage({
       <Building2 color="#D8E9DB" size={38} strokeWidth={1.4} />
       <Text style={styles.imageFallbackTitle}>{property.name}</Text>
       <Text style={styles.imageFallbackLocation}>
-        {[property.location, property.city].filter(Boolean).join(" · ") || "Property image coming soon"}
+        {[property.location, property.city].filter(Boolean).join(" · ") ||
+          "Property image coming soon"}
       </Text>
     </View>
   );
@@ -136,7 +178,9 @@ function EmptyImage({
 function PropertyImageCarousel({ property }: { property: Property }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<string[]>([]);
-  const validImages = property.images.filter((image) => !failedImages.includes(image));
+  const validImages = property.images.filter(
+    (image) => !failedImages.includes(image),
+  );
   const image = validImages[activeIndex % Math.max(validImages.length, 1)];
 
   if (!image) return <EmptyImage height={156} property={property} />;
@@ -157,7 +201,8 @@ function PropertyImageCarousel({ property }: { property: Property }) {
         <View style={styles.propertyImageLocationRow}>
           <MapPin color={colors.white} size={12} />
           <Text numberOfLines={1} style={styles.propertyImageLocation}>
-            {[property.location, property.city].filter(Boolean).join(", ") || "Location not provided"}
+            {[property.location, property.city].filter(Boolean).join(", ") ||
+              "Location not provided"}
           </Text>
         </View>
       </View>
@@ -166,7 +211,11 @@ function PropertyImageCarousel({ property }: { property: Property }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Previous property image"
-            onPress={() => setActiveIndex((activeIndex + validImages.length - 1) % validImages.length)}
+            onPress={() =>
+              setActiveIndex(
+                (activeIndex + validImages.length - 1) % validImages.length,
+              )
+            }
             style={[styles.carouselArrow, styles.carouselArrowLeft]}
           >
             <ChevronLeft color={colors.white} size={18} />
@@ -174,7 +223,9 @@ function PropertyImageCarousel({ property }: { property: Property }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next property image"
-            onPress={() => setActiveIndex((activeIndex + 1) % validImages.length)}
+            onPress={() =>
+              setActiveIndex((activeIndex + 1) % validImages.length)
+            }
             style={[styles.carouselArrow, styles.carouselArrowRight]}
           >
             <ChevronRight color={colors.white} size={18} />
@@ -186,7 +237,10 @@ function PropertyImageCarousel({ property }: { property: Property }) {
                 accessibilityLabel={`Show property image ${index + 1}`}
                 key={`${source}-${index}`}
                 onPress={() => setActiveIndex(index)}
-                style={[styles.carouselDot, index === activeIndex && styles.carouselDotActive]}
+                style={[
+                  styles.carouselDot,
+                  index === activeIndex && styles.carouselDotActive,
+                ]}
               />
             ))}
           </View>
@@ -209,7 +263,10 @@ function PropertyCard({
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        style={({ pressed }) => [styles.propertyCardFooter, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.propertyCardFooter,
+          pressed && styles.pressed,
+        ]}
       >
         <View style={styles.propertyMeta}>
           <Text style={styles.propertyMetaLabel}>Project</Text>
@@ -223,7 +280,7 @@ function PropertyCard({
               ? "Rate not provided"
               : `${formatCurrency(property.rate)} / sq ft${property.commissionPercent === undefined ? "" : ` · ${property.commissionPercent}% comm.`}`}
           </Text>
-          <Text style={styles.propertyOpenLink}>View plots  ›</Text>
+          <Text style={styles.propertyOpenLink}>View plots ›</Text>
         </View>
       </Pressable>
     </View>
@@ -250,14 +307,22 @@ function ErrorState({
     <View style={styles.centerState}>
       <Text style={styles.errorTitle}>Couldn’t load inventory</Text>
       <Text style={styles.stateText}>{message}</Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryButton}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        style={styles.retryButton}
+      >
         <Text style={styles.retryButtonText}>Try again</Text>
       </Pressable>
     </View>
   );
 }
 
-function PropertyListings({ onSelect }: { onSelect: (property: Property) => void }) {
+function PropertyListings({
+  onSelect,
+}: {
+  onSelect: (property: Property) => void;
+}) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [properties, setProperties] = useState<Property[]>([]);
@@ -294,7 +359,11 @@ function PropertyListings({ onSelect }: { onSelect: (property: Property) => void
       })
       .catch((requestError: unknown) => {
         if (!isAbortError(requestError)) {
-          setError(requestError instanceof Error ? requestError.message : "Please try again.");
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Please try again.",
+          );
         }
       })
       .finally(() => {
@@ -328,7 +397,10 @@ function PropertyListings({ onSelect }: { onSelect: (property: Property) => void
       />
 
       {error && properties.length === 0 ? (
-        <ErrorState message={error} onRetry={() => setRetry((current) => current + 1)} />
+        <ErrorState
+          message={error}
+          onRetry={() => setRetry((current) => current + 1)}
+        />
       ) : null}
       {loading && properties.length === 0 && !error ? (
         <LoadingState label="Loading properties…" />
@@ -337,7 +409,9 @@ function PropertyListings({ onSelect }: { onSelect: (property: Property) => void
         <View style={styles.emptyState}>
           <Building2 color={colors.muted} size={28} />
           <Text style={styles.emptyTitle}>No properties found</Text>
-          <Text style={styles.stateText}>Try a different name, code, or location.</Text>
+          <Text style={styles.stateText}>
+            Try a different name, code, or location.
+          </Text>
         </View>
       ) : null}
       {properties.map((property) => (
@@ -362,7 +436,11 @@ function PropertyListings({ onSelect }: { onSelect: (property: Property) => void
           onPress={() => setPage((current) => current + 1)}
           style={styles.loadMoreButton}
         >
-          {loading ? <ActivityIndicator color={colors.green} /> : <Text style={styles.loadMoreText}>Load more properties</Text>}
+          {loading ? (
+            <ActivityIndicator color={colors.green} />
+          ) : (
+            <Text style={styles.loadMoreText}>Load more properties</Text>
+          )}
         </Pressable>
       ) : null}
     </ScrollView>
@@ -372,7 +450,12 @@ function PropertyListings({ onSelect }: { onSelect: (property: Property) => void
 function StatusSummary({ summary }: { summary: PlotSummary }) {
   const counts = {
     available: summary.available,
-    locked: summary.locked ?? Math.max(0, summary.total - summary.available - summary.booked - summary.sold),
+    locked:
+      summary.locked ??
+      Math.max(
+        0,
+        summary.total - summary.available - summary.booked - summary.sold,
+      ),
     booked: summary.booked,
     sold: summary.sold,
   };
@@ -385,16 +468,32 @@ function StatusSummary({ summary }: { summary: PlotSummary }) {
             key={status}
             style={[
               styles.statusSummaryCard,
-              { backgroundColor: palette.background, borderColor: palette.border },
+              {
+                backgroundColor: palette.background,
+                borderColor: palette.border,
+              },
             ]}
           >
             <View style={styles.statusSummaryHeading}>
-              <View style={[styles.statusDot, { backgroundColor: palette.foreground }]} />
-              <Text numberOfLines={1} style={[styles.statusSummaryLabel, { color: palette.foreground }]}>
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: palette.foreground },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.statusSummaryLabel,
+                  { color: palette.foreground },
+                ]}
+              >
                 {readableStatus(status)}
               </Text>
             </View>
-            <Text style={[styles.statusSummaryValue, { color: palette.foreground }]}>
+            <Text
+              style={[styles.statusSummaryValue, { color: palette.foreground }]}
+            >
               {formatNumber(counts[status])}
             </Text>
           </View>
@@ -408,7 +507,9 @@ function PlotStatus({ status }: { status: string }) {
   const palette = statusColors[status] ?? statusColors.sold;
   return (
     <View style={[styles.plotStatus, { backgroundColor: palette.background }]}>
-      <View style={[styles.statusDot, { backgroundColor: palette.foreground }]} />
+      <View
+        style={[styles.statusDot, { backgroundColor: palette.foreground }]}
+      />
       <Text style={[styles.plotStatusText, { color: palette.foreground }]}>
         {readableStatus(status)}
       </Text>
@@ -457,15 +558,22 @@ function PlotCard({
       <View style={mode === "grid" ? styles.plotCardBody : styles.plotListBody}>
         <View style={styles.plotCardHeading}>
           <View style={styles.plotNameCopy}>
-            <Text numberOfLines={1} style={styles.plotNumber}>{plot.plotNumber}</Text>
+            <Text numberOfLines={1} style={styles.plotNumber}>
+              {plot.plotNumber}
+            </Text>
             <Text numberOfLines={1} style={styles.plotDimensionShort}>
-              {plot.dimension || (plot.area ? `${formatNumber(plot.area)} sq ft` : "Plot details")}
+              {plot.dimension ||
+                (plot.area
+                  ? `${formatNumber(plot.area)} sq ft`
+                  : "Plot details")}
             </Text>
           </View>
           <PlotStatus status={plot.bookingStatus} />
         </View>
         <Text numberOfLines={1} style={styles.plotAttribute}>
-          {plot.area === undefined ? "Area not provided" : `${formatNumber(plot.area)} sq ft`}
+          {plot.area === undefined
+            ? "Area not provided"
+            : `${formatNumber(plot.area)} sq ft`}
           {plot.facing ? ` · ${readableStatus(plot.facing)}` : ""}
           {plot.isCornerPlot ? " · Corner" : ""}
         </Text>
@@ -473,7 +581,9 @@ function PlotCard({
           {formatCurrency(plot.price)}
         </Text>
         <Text style={styles.plotTapHint}>
-          {plot.bookingStatus === "available" ? "View details and booking options" : "View plot details"}
+          {plot.bookingStatus === "available"
+            ? "View details and booking options"
+            : "View plot details"}
         </Text>
       </View>
     </Pressable>
@@ -484,19 +594,26 @@ function PlotDetailSheet({
   plot,
   property,
   onClose,
+  onBookPlot,
   onPlotUpdated,
   onRefreshPlot,
 }: {
   plot: Plot;
   property: Property;
   onClose: () => void;
+  onBookPlot: () => void;
   onPlotUpdated: (plot: Plot) => void;
   onRefreshPlot: () => Promise<Plot>;
 }) {
   const [locallyLocked, setLocallyLocked] = useState(false);
-  const [busyAction, setBusyAction] = useState<"lock" | "release" | "book" | null>(null);
+  const [busyAction, setBusyAction] = useState<"lock" | "release" | null>(null);
   const [actionError, setActionError] = useState("");
   const [localNow, setLocalNow] = useState(Date.now());
+  const [bookingDetailsLoading, setBookingDetailsLoading] = useState(false);
+  const [bookingDetailsError, setBookingDetailsError] = useState("");
+  const [bookingDetailsRetry, setBookingDetailsRetry] = useState(0);
+  const refreshPlotRef = useRef(onRefreshPlot);
+  const updatePlotRef = useRef(onPlotUpdated);
   const commissionRate = plot.commissionPercent ?? property.commissionPercent;
   const commission =
     plot.price !== undefined && commissionRate !== undefined
@@ -504,7 +621,9 @@ function PlotDetailSheet({
       : undefined;
   const isAvailable = plot.bookingStatus === "available";
   const isLocked = plot.bookingStatus === "locked";
-  const expiresAt = plot.lockExpiresAt ? Date.parse(plot.lockExpiresAt) : Number.NaN;
+  const expiresAt = plot.lockExpiresAt
+    ? Date.parse(plot.lockExpiresAt)
+    : Number.NaN;
   const hasValidExpiry = Number.isFinite(expiresAt);
   const serverNow = localNow + (plot.serverTimeOffsetMs ?? 0);
   const secondsRemaining = hasValidExpiry
@@ -514,11 +633,49 @@ function PlotDetailSheet({
   const ownsActiveLock = locallyLocked && isLocked && !lockExpired;
 
   useEffect(() => {
+    refreshPlotRef.current = onRefreshPlot;
+    updatePlotRef.current = onPlotUpdated;
+  }, [onPlotUpdated, onRefreshPlot]);
+
+  useEffect(() => {
     if (!isLocked || !hasValidExpiry) return;
     setLocalNow(Date.now());
     const timer = setInterval(() => setLocalNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [hasValidExpiry, isLocked]);
+
+  useEffect(() => {
+    if (plot.bookingStatus !== "booked" || plot.booking) return;
+    let active = true;
+    setBookingDetailsLoading(true);
+    setBookingDetailsError("");
+    refreshPlotRef
+      .current()
+      .then((latestPlot) => {
+        if (!active) return;
+        updatePlotRef.current(latestPlot);
+        if (!latestPlot.booking) {
+          setBookingDetailsError(
+            "The API did not return booking details for this plot.",
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setBookingDetailsError(
+            error instanceof Error
+              ? error.message
+              : "Could not load booking details.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setBookingDetailsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bookingDetailsRetry, plot.booking, plot.bookingStatus, plot.id]);
 
   const updatePlot = (updatedPlot: Plot) => {
     setActionError("");
@@ -548,7 +705,7 @@ function PlotDetailSheet({
 
   const handleActionError = async (
     error: unknown,
-    action: "lock" | "release" | "book",
+    action: "lock" | "release",
   ) => {
     if (error instanceof InventoryApiError && error.status === 409) {
       await refreshAfterConflict();
@@ -562,7 +719,11 @@ function PlotDetailSheet({
       );
       return;
     }
-    setActionError(error instanceof Error ? error.message : "The action failed. Please try again.");
+    setActionError(
+      error instanceof Error
+        ? error.message
+        : "The action failed. Please try again.",
+    );
   };
 
   const handleLock = async () => {
@@ -593,20 +754,6 @@ function PlotDetailSheet({
     }
   };
 
-  const handleBooking = async () => {
-    setBusyAction("book");
-    setActionError("");
-    try {
-      const bookedPlot = await bookPlot(plot.id);
-      setLocallyLocked(false);
-      updatePlot(bookedPlot);
-    } catch (error) {
-      await handleActionError(error, "book");
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const refreshExpiredLock = async () => {
     setBusyAction("release");
     setActionError("");
@@ -614,7 +761,9 @@ function PlotDetailSheet({
       setLocallyLocked(false);
       updatePlot(await onRefreshPlot());
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Could not refresh this plot.");
+      setActionError(
+        error instanceof Error ? error.message : "Could not refresh this plot.",
+      );
     } finally {
       setBusyAction(null);
     }
@@ -635,7 +784,8 @@ function PlotDetailSheet({
             <View style={styles.sheetTitleCopy}>
               <Text style={styles.sheetTitle}>Plot {plot.plotNumber}</Text>
               <Text numberOfLines={1} style={styles.sheetSubtitle}>
-                {property.name} · {plot.dimension || "Plot"} · {readableStatus(plot.bookingStatus)}
+                {property.name} · {plot.dimension || "Plot"} ·{" "}
+                {readableStatus(plot.bookingStatus)}
               </Text>
             </View>
             <Pressable
@@ -655,23 +805,47 @@ function PlotDetailSheet({
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.detailGrid}>
-              <DetailValue label="List price" value={formatCurrency(plot.price)} />
+              <DetailValue
+                label="List price"
+                value={formatCurrency(plot.price)}
+              />
               <DetailValue
                 label="Area"
-                value={plot.area === undefined ? "Not provided" : `${formatNumber(plot.area)} sq ft`}
+                value={
+                  plot.area === undefined
+                    ? "Not provided"
+                    : `${formatNumber(plot.area)} sq ft`
+                }
               />
-              <DetailValue label="Dimensions" value={plot.dimension || "Not provided"} />
+              <DetailValue
+                label="Dimensions"
+                value={plot.dimension || "Not provided"}
+              />
               <DetailValue
                 label="Facing"
-                value={plot.isCornerPlot ? "Corner" : plot.facing ? readableStatus(plot.facing) : "Not provided"}
+                value={
+                  plot.isCornerPlot
+                    ? "Corner"
+                    : plot.facing
+                      ? readableStatus(plot.facing)
+                      : "Not provided"
+                }
               />
               <DetailValue
                 label="Road width"
-                value={plot.roadWidth === undefined ? "Not provided" : `${formatNumber(plot.roadWidth)} ft`}
+                value={
+                  plot.roadWidth === undefined
+                    ? "Not provided"
+                    : `${formatNumber(plot.roadWidth)} ft`
+                }
               />
               <DetailValue
                 label="Est. commission"
-                value={commission === undefined ? "Not provided" : formatCurrency(commission)}
+                value={
+                  commission === undefined
+                    ? "Not provided"
+                    : formatCurrency(commission)
+                }
                 emphasized
               />
             </View>
@@ -684,9 +858,108 @@ function PlotDetailSheet({
               <Text style={styles.bookingDescription}>
                 {isAvailable
                   ? "This plot is currently available. You can review it with your client before reserving."
-                  : `This plot is ${plot.bookingStatus}. Buyer and reservation details are not included in the current API response.`}
+                  : `This plot is ${plot.bookingStatus}.`}
               </Text>
             </View>
+
+            {plot.bookingStatus === "booked" ? (
+              <View style={styles.bookingDetailsCard}>
+                <Text style={styles.bookingTitle}>Buyer & booking details</Text>
+                {plot.booking ? (
+                  <View style={styles.bookingDetailGrid}>
+                    <DetailValue
+                      label="Buyer name"
+                      value={
+                        plot.booking.buyerFullName ||
+                        plot.booking.client?.customerName ||
+                        "Not provided"
+                      }
+                    />
+                    {plot.booking.client?.customerName ? (
+                      <DetailValue
+                        label="Linked client"
+                        value={plot.booking.client.customerName}
+                      />
+                    ) : null}
+                    <DetailValue
+                      label="Buyer phone"
+                      value={
+                        plot.booking.buyerPhone ||
+                        plot.booking.client?.phoneNumber ||
+                        "Not provided"
+                      }
+                    />
+                    <DetailValue
+                      label="Buyer email"
+                      value={
+                        plot.booking.buyerEmail ||
+                        plot.booking.client?.email ||
+                        "Not provided"
+                      }
+                    />
+                    <DetailValue
+                      label="Billing address"
+                      value={plot.booking.billingAddress || "Not provided"}
+                      wide
+                    />
+                    <DetailValue
+                      label="Discount"
+                      value={
+                        plot.booking.discount === undefined
+                          ? "Not provided"
+                          : formatCurrency(plot.booking.discount)
+                      }
+                    />
+                    <DetailValue
+                      label="Advance paid"
+                      value={
+                        plot.booking.advancePaid === undefined
+                          ? "Not provided"
+                          : formatCurrency(plot.booking.advancePaid)
+                      }
+                    />
+                    <DetailValue
+                      label="Payment mode"
+                      value={formatPaymentMode(plot.booking.paymentMode)}
+                    />
+                    <DetailValue
+                      label="Receipt reference"
+                      value={plot.booking.receiptReference || "Not provided"}
+                      wide
+                    />
+                    <DetailValue
+                      label="Booked at"
+                      value={formatDate(plot.booking.bookedAt, true)}
+                      wide
+                    />
+                  </View>
+                ) : bookingDetailsLoading ? (
+                  <View style={styles.bookingDetailsLoading}>
+                    <ActivityIndicator color={colors.green} size="small" />
+                    <Text style={styles.bookingDescription}>
+                      Loading booking details…
+                    </Text>
+                  </View>
+                ) : (
+                  <View>
+                    <Text style={styles.bookingDetailsError}>
+                      {bookingDetailsError ||
+                        "Booking details are not available."}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={bookingDetailsLoading}
+                      onPress={() =>
+                        setBookingDetailsRetry((current) => current + 1)
+                      }
+                      style={styles.bookingDetailsRetry}
+                    >
+                      <Text style={styles.bookingDetailsRetryText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ) : null}
 
             {isAvailable ? (
               <View style={styles.actionSection}>
@@ -713,25 +986,20 @@ function PlotDetailSheet({
                   <Pressable
                     accessibilityRole="button"
                     disabled={busyAction !== null}
-                    onPress={handleBooking}
+                    onPress={onBookPlot}
                     style={[
                       styles.bookButton,
                       styles.availableActionButton,
                       busyAction !== null && styles.actionDisabled,
                     ]}
                   >
-                    {busyAction === "book" ? (
-                      <ActivityIndicator color={colors.white} />
-                    ) : (
-                      <>
-                        <CheckCircle2 color={colors.white} size={18} />
-                        <Text style={styles.bookButtonText}>Book Plot</Text>
-                      </>
-                    )}
+                    <CheckCircle2 color={colors.white} size={18} />
+                    <Text style={styles.bookButtonText}>Book Plot</Text>
                   </Pressable>
                 </View>
                 <Text style={styles.actionFootnote}>
-                  Book directly, or lock this plot for 15 minutes first. The lock countdown uses the API Date header when available.
+                  Book directly, or lock this plot for 15 minutes first. The
+                  lock countdown uses the API Date header when available.
                 </Text>
               </View>
             ) : isLocked ? (
@@ -752,28 +1020,30 @@ function PlotDetailSheet({
                       accessibilityRole="button"
                       disabled={busyAction !== null}
                       onPress={handleRelease}
-                      style={[styles.releaseButton, busyAction !== null && styles.actionDisabled]}
+                      style={[
+                        styles.releaseButton,
+                        busyAction !== null && styles.actionDisabled,
+                      ]}
                     >
                       {busyAction === "release" ? (
                         <ActivityIndicator color={colors.green} />
                       ) : (
-                        <Text style={styles.releaseButtonText}>Release Lock</Text>
+                        <Text style={styles.releaseButtonText}>
+                          Release Lock
+                        </Text>
                       )}
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
                       disabled={busyAction !== null}
-                      onPress={handleBooking}
-                      style={[styles.bookButton, busyAction !== null && styles.actionDisabled]}
+                      onPress={onBookPlot}
+                      style={[
+                        styles.bookButton,
+                        busyAction !== null && styles.actionDisabled,
+                      ]}
                     >
-                      {busyAction === "book" ? (
-                        <ActivityIndicator color={colors.white} />
-                      ) : (
-                        <>
-                          <CheckCircle2 color={colors.white} size={18} />
-                          <Text style={styles.bookButtonText}>Book Plot</Text>
-                        </>
-                      )}
+                      <CheckCircle2 color={colors.white} size={18} />
+                      <Text style={styles.bookButtonText}>Book Plot</Text>
                     </Pressable>
                   </>
                 ) : lockExpired ? (
@@ -781,7 +1051,10 @@ function PlotDetailSheet({
                     accessibilityRole="button"
                     disabled={busyAction !== null}
                     onPress={refreshExpiredLock}
-                    style={[styles.releaseButton, busyAction !== null && styles.actionDisabled]}
+                    style={[
+                      styles.releaseButton,
+                      busyAction !== null && styles.actionDisabled,
+                    ]}
                   >
                     <Text style={styles.releaseButtonText}>Refresh status</Text>
                   </Pressable>
@@ -791,22 +1064,31 @@ function PlotDetailSheet({
                       accessibilityRole="button"
                       disabled={busyAction !== null}
                       onPress={handleLock}
-                      style={[styles.releaseButton, busyAction !== null && styles.actionDisabled]}
+                      style={[
+                        styles.releaseButton,
+                        busyAction !== null && styles.actionDisabled,
+                      ]}
                     >
                       {busyAction === "lock" ? (
                         <ActivityIndicator color={colors.green} />
                       ) : (
-                        <Text style={styles.releaseButtonText}>Check my lock</Text>
+                        <Text style={styles.releaseButtonText}>
+                          Check my lock
+                        </Text>
                       )}
                     </Pressable>
                     <Text style={styles.actionFootnote}>
-                      Only the user who created this lock can release it or complete its booking. Checking your lock won’t extend its expiry.
+                      Only the user who created this lock can release it or
+                      complete its booking. Checking your lock won’t extend its
+                      expiry.
                     </Text>
                   </>
                 )}
               </View>
             ) : null}
-            {actionError ? <Text style={styles.actionError}>{actionError}</Text> : null}
+            {actionError ? (
+              <Text style={styles.actionError}>{actionError}</Text>
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -818,16 +1100,602 @@ function DetailValue({
   label,
   value,
   emphasized,
+  wide,
 }: {
   label: string;
   value: string;
   emphasized?: boolean;
+  wide?: boolean;
 }) {
   return (
-    <View style={styles.detailValue}>
+    <View style={[styles.detailValue, wide && styles.detailValueWide]}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={[styles.detailText, emphasized && styles.detailEmphasis]}>{value}</Text>
+      <Text style={[styles.detailText, emphasized && styles.detailEmphasis]}>
+        {value}
+      </Text>
     </View>
+  );
+}
+
+function BookingField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType = "default",
+  maxLength,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  keyboardType?: "default" | "phone-pad" | "email-address" | "numeric";
+  maxLength?: number;
+}) {
+  return (
+    <View style={styles.bookingField}>
+      <Text style={styles.bookingFieldLabel}>{label}</Text>
+      <TextInput
+        autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
+        keyboardType={keyboardType}
+        maxLength={maxLength}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#98A2B3"
+        style={styles.bookingInput}
+        value={value}
+      />
+    </View>
+  );
+}
+
+const paymentModes = [
+  { value: "cash", label: "Cash" },
+  { value: "bank_transfer", label: "Bank Transfer" },
+  { value: "cheque", label: "Cheque" },
+  { value: "upi", label: "UPI" },
+  { value: "other", label: "Other" },
+] as const;
+
+function PlotBookingForm({
+  plot,
+  property,
+  onCancel,
+  onSubmit,
+}: {
+  plot: Plot;
+  property: Property;
+  onCancel: () => void;
+  onSubmit: (input: PlotBookingInput) => Promise<boolean>;
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [clientSearch, setClientSearch] = useState("");
+  const [debouncedClientSearch, setDebouncedClientSearch] = useState("");
+  const [clientOptions, setClientOptions] = useState<SalesClient[]>([]);
+  const [selectedClient, setSelectedClient] = useState<SalesClient | null>(
+    null,
+  );
+  const [clientPagination, setClientPagination] = useState<Pagination | null>(
+    null,
+  );
+  const [clientsLoading, setClientsLoading] = useState(false);
+  const [clientsLoadingMore, setClientsLoadingMore] = useState(false);
+  const [buyerFullName, setBuyerFullName] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [billingAddress, setBillingAddress] = useState("");
+  const [discount, setDiscount] = useState("0");
+  const [advancePaid, setAdvancePaid] = useState("0");
+  const [nextDueDate, setNextDueDate] = useState("");
+  const [paymentMode, setPaymentMode] =
+    useState<PlotBookingInput["paymentMode"]>("bank_transfer");
+  const [receiptReference, setReceiptReference] = useState("");
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
+  const submitInProgress = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientRequestGeneration = useRef(0);
+  const commissionRate = plot.commissionPercent ?? property.commissionPercent;
+  const commission =
+    plot.price !== undefined && commissionRate !== undefined
+      ? (plot.price * commissionRate) / 100
+      : undefined;
+
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setDebouncedClientSearch(clientSearch.trim()),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [clientSearch]);
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const generation = ++clientRequestGeneration.current;
+    const controller = new AbortController();
+    setClientsLoading(true);
+    setClientsLoadingMore(false);
+    setClientOptions([]);
+    setClientPagination(null);
+    fetchClients({
+      page: 1,
+      limit: PAGE_SIZE,
+      search: debouncedClientSearch,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (generation !== clientRequestGeneration.current) return;
+        setClientOptions(result.clients);
+        setClientPagination(result.pagination);
+      })
+      .catch((error: unknown) => {
+        if (
+          generation === clientRequestGeneration.current &&
+          !(error instanceof Error && error.name === "AbortError")
+        ) {
+          setFormError(
+            error instanceof Error ? error.message : "Could not load clients.",
+          );
+        }
+      })
+      .finally(() => {
+        if (
+          !controller.signal.aborted &&
+          generation === clientRequestGeneration.current
+        ) {
+          setClientsLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [debouncedClientSearch, pickerOpen]);
+
+  const loadMoreClients = async () => {
+    if (!clientPagination?.hasNextPage || clientsLoadingMore) return;
+    const generation = clientRequestGeneration.current;
+    const query = debouncedClientSearch;
+    setClientsLoadingMore(true);
+    try {
+      const result = await fetchClients({
+        page: clientPagination.page + 1,
+        limit: PAGE_SIZE,
+        search: query,
+      });
+      if (generation !== clientRequestGeneration.current) return;
+      setClientOptions((current) => {
+        const existing = new Set(current.map((client) => client.id));
+        return [
+          ...current,
+          ...result.clients.filter((client) => !existing.has(client.id)),
+        ];
+      });
+      setClientPagination(result.pagination);
+    } catch (error) {
+      if (generation === clientRequestGeneration.current) {
+        setFormError(
+          error instanceof Error
+            ? error.message
+            : "Could not load more clients.",
+        );
+      }
+    } finally {
+      if (generation === clientRequestGeneration.current)
+        setClientsLoadingMore(false);
+    }
+  };
+
+  const chooseClient = (client: SalesClient) => {
+    setSelectedClient(client);
+    setBuyerFullName(client.customerName);
+    setBuyerPhone(normalizeIndianMobileNumber(client.phoneNumber));
+    setBuyerEmail(client.email ?? "");
+    setPickerOpen(false);
+    setFormError("");
+  };
+
+  const submit = async () => {
+    if (submitInProgress.current || successMessage) return;
+    if (!selectedClient) {
+      setFormError("Select an existing client to book this plot.");
+      return;
+    }
+    if (!buyerFullName.trim() || !buyerPhone.trim()) {
+      setFormError("Buyer full name and phone are required.");
+      return;
+    }
+    if (!isValidIndianMobileNumber(buyerPhone)) {
+      setFormError("Enter a valid 10-digit Indian buyer mobile number.");
+      return;
+    }
+    if (buyerEmail.trim() && !isValidEmail(buyerEmail)) {
+      setFormError("Enter a valid buyer email address.");
+      return;
+    }
+    const parsedDiscount = Number(discount || "0");
+    const parsedAdvance = Number(advancePaid || "0");
+    if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0) {
+      setFormError("Discount must be a non-negative number.");
+      return;
+    }
+    if (!Number.isFinite(parsedAdvance) || parsedAdvance < 0) {
+      setFormError("Advance paid must be a non-negative number.");
+      return;
+    }
+    if (nextDueDate && !isValidIsoDate(nextDueDate)) {
+      setFormError("Enter a valid next due date using YYYY-MM-DD.");
+      return;
+    }
+    setFormError("");
+    submitInProgress.current = true;
+    setBusy(true);
+    let bookingSucceeded = false;
+    try {
+      const booked = await onSubmit({
+        client: selectedClient.id,
+        buyerFullName,
+        buyerPhone,
+        buyerEmail: buyerEmail || undefined,
+        billingAddress: billingAddress || undefined,
+        discount: parsedDiscount,
+        advancePaid: parsedAdvance,
+        nextDueDate: nextDueDate || undefined,
+        paymentMode,
+        receiptReference: receiptReference || undefined,
+      });
+      if (!booked) return;
+      bookingSucceeded = true;
+      setSuccessMessage(`Plot ${plot.plotNumber} booked successfully.`);
+      Keyboard.dismiss();
+      closeTimer.current = setTimeout(onCancel, 2600);
+    } catch (error) {
+      setFormError(
+        error instanceof Error ? error.message : "Could not book this plot.",
+      );
+    } finally {
+      if (!bookingSucceeded) submitInProgress.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={() => {
+        if (!busy) onCancel();
+      }}
+      transparent
+      visible
+    >
+      <View style={styles.modalRoot}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close plot booking"
+          disabled={busy}
+          onPress={onCancel}
+          style={styles.modalBackdrop}
+        />
+        <View style={styles.detailSheet}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <View style={styles.sheetTitleCopy}>
+              <Text style={styles.sheetTitle}>Book Plot {plot.plotNumber}</Text>
+              <Text numberOfLines={1} style={styles.sheetSubtitle}>
+                {property.name} · {plot.dimension || "Plot"}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close plot booking"
+              disabled={busy}
+              onPress={onCancel}
+              style={styles.closeButton}
+            >
+              <X color={colors.muted} size={21} />
+            </Pressable>
+          </View>
+          <ScrollView
+            contentContainerStyle={styles.sheetScrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.detailGrid}>
+              <DetailValue
+                label="List price"
+                value={formatCurrency(plot.price)}
+              />
+              <DetailValue
+                label="Area"
+                value={
+                  plot.area === undefined
+                    ? "Not provided"
+                    : `${formatNumber(plot.area)} sq ft`
+                }
+              />
+              <DetailValue
+                label="Dimensions"
+                value={plot.dimension || "Not provided"}
+              />
+              <DetailValue
+                label="Facing"
+                value={
+                  plot.isCornerPlot
+                    ? "Corner"
+                    : plot.facing
+                      ? readableStatus(plot.facing)
+                      : "Not provided"
+                }
+              />
+              <DetailValue
+                label="Road width"
+                value={
+                  plot.roadWidth === undefined
+                    ? "Not provided"
+                    : `${formatNumber(plot.roadWidth)} ft`
+                }
+              />
+              <DetailValue
+                label="Est. commission"
+                value={
+                  commission === undefined
+                    ? "Not provided"
+                    : formatCurrency(commission)
+                }
+                emphasized
+              />
+            </View>
+            <View style={styles.bookingForm}>
+              <View style={styles.bookingFormHeading}>
+                <Text style={styles.bookingFormTitle}>
+                  Customer reservation details
+                </Text>
+              </View>
+
+              <Text style={styles.bookingFieldLabel}>
+                Select existing client *
+              </Text>
+              <View style={styles.clientPickerAnchor}>
+                {selectedClient && !pickerOpen ? (
+                  <Pressable
+                    onPress={() => setPickerOpen(true)}
+                    style={styles.selectedClient}
+                  >
+                    <View style={styles.selectedClientCopy}>
+                      <Text style={styles.selectedClientName}>
+                        {selectedClient.customerName}
+                      </Text>
+                      <Text style={styles.selectedClientPhone}>
+                        {selectedClient.phoneNumber}
+                      </Text>
+                    </View>
+                    <Text style={styles.changeClient}>Change</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => setPickerOpen((open) => !open)}
+                    style={styles.clientPickerButton}
+                  >
+                    <Text style={styles.clientPickerButtonText}>
+                      {pickerOpen
+                        ? "Choose an existing client"
+                        : "Select an existing client"}
+                    </Text>
+                    {pickerOpen ? (
+                      <ChevronUp color={colors.muted} size={17} />
+                    ) : (
+                      <ChevronDown color={colors.muted} size={17} />
+                    )}
+                  </Pressable>
+                )}
+                {pickerOpen ? (
+                  <View style={styles.clientPicker}>
+                    <View style={styles.clientSearch}>
+                      <Search color={colors.muted} size={16} />
+                      <TextInput
+                        onChangeText={setClientSearch}
+                        placeholder="Search name, phone or email"
+                        placeholderTextColor="#98A2B3"
+                        style={styles.clientSearchInput}
+                        value={clientSearch}
+                      />
+                    </View>
+                    <ScrollView
+                      keyboardShouldPersistTaps="handled"
+                      nestedScrollEnabled
+                      style={styles.clientOptionsScroll}
+                    >
+                      {clientOptions.map((client) => (
+                        <Pressable
+                          key={client.id}
+                          onPress={() => chooseClient(client)}
+                          style={styles.clientOption}
+                        >
+                          <Text style={styles.clientOptionName}>
+                            {client.customerName}
+                          </Text>
+                          <Text style={styles.clientOptionSub}>
+                            {client.phoneNumber}
+                            {client.email ? ` · ${client.email}` : ""}
+                          </Text>
+                        </Pressable>
+                      ))}
+                      {clientsLoading ? (
+                        <ActivityIndicator
+                          color={colors.green}
+                          style={styles.pickerLoading}
+                        />
+                      ) : null}
+                      {!clientsLoading && !clientOptions.length ? (
+                        <Text style={styles.pickerEmpty}>
+                          No matching clients found.
+                        </Text>
+                      ) : null}
+                      {clientPagination?.hasNextPage ? (
+                        <Pressable
+                          onPress={loadMoreClients}
+                          style={styles.pickerLoadMore}
+                        >
+                          {clientsLoadingMore ? (
+                            <ActivityIndicator color={colors.green} />
+                          ) : (
+                            <Text style={styles.pickerLoadMoreText}>
+                              Load more clients
+                            </Text>
+                          )}
+                        </Pressable>
+                      ) : null}
+                    </ScrollView>
+                  </View>
+                ) : null}
+              </View>
+
+              <BookingField
+                label="Buyer full name"
+                onChangeText={setBuyerFullName}
+                placeholder="Full name"
+                value={buyerFullName}
+              />
+              <BookingField
+                label="Buyer phone"
+                keyboardType="phone-pad"
+                onChangeText={(value) =>
+                  setBuyerPhone(sanitizeIndianMobileInput(value))
+                }
+                placeholder="10-digit mobile number"
+                value={buyerPhone}
+              />
+              <BookingField
+                label="Buyer email"
+                keyboardType="email-address"
+                onChangeText={setBuyerEmail}
+                maxLength={254}
+                placeholder="Email address"
+                value={buyerEmail}
+              />
+              <BookingField
+                label="Billing address"
+                onChangeText={setBillingAddress}
+                placeholder="Billing address"
+                value={billingAddress}
+              />
+              <View style={styles.bookingFieldRow}>
+                <View style={styles.bookingHalfField}>
+                  <BookingField
+                    label="Discount (₹)"
+                    keyboardType="numeric"
+                    onChangeText={setDiscount}
+                    value={discount}
+                  />
+                </View>
+                <View style={styles.bookingHalfField}>
+                  <BookingField
+                    label="Advance paid (₹)"
+                    keyboardType="numeric"
+                    onChangeText={setAdvancePaid}
+                    value={advancePaid}
+                  />
+                </View>
+              </View>
+              <BookingField
+                label="Next due date (YYYY-MM-DD)"
+                keyboardType="numeric"
+                maxLength={10}
+                onChangeText={(value) =>
+                  setNextDueDate(formatIsoDateInput(value))
+                }
+                placeholder="YYYY-MM-DD"
+                value={nextDueDate}
+              />
+              <Text style={styles.bookingFieldLabel}>Payment mode *</Text>
+              <ScrollView
+                horizontal
+                contentContainerStyle={styles.paymentModes}
+                showsHorizontalScrollIndicator={false}
+              >
+                {paymentModes.map((mode) => {
+                  const active = paymentMode === mode.value;
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      key={mode.value}
+                      onPress={() => setPaymentMode(mode.value)}
+                      style={[
+                        styles.paymentMode,
+                        active && styles.paymentModeActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.paymentModeText,
+                          active && styles.paymentModeTextActive,
+                        ]}
+                      >
+                        {mode.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <BookingField
+                label="Receipt reference"
+                onChangeText={setReceiptReference}
+                placeholder="Optional reference"
+                value={receiptReference}
+              />
+              {formError ? (
+                <Text style={styles.actionError}>{formError}</Text>
+              ) : null}
+              <View style={styles.bookingFormActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={onCancel}
+                  style={styles.cancelBookingButton}
+                >
+                  <Text style={styles.cancelBookingText}>
+                    {successMessage ? "Done" : "Cancel"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy || Boolean(successMessage)}
+                  onPress={submit}
+                  style={[
+                    styles.confirmBookingButton,
+                    (busy || successMessage) && styles.actionDisabled,
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={styles.bookButtonText}>
+                      {successMessage ? "Booked" : "Confirm Reservation"}
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+        {successMessage ? (
+          <View
+            accessibilityLiveRegion="polite"
+            pointerEvents="none"
+            style={styles.bookingSuccessToast}
+          >
+            <CheckCircle2 color={colors.white} size={19} />
+            <Text style={styles.bookingSuccessToastText}>{successMessage}</Text>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
   );
 }
 
@@ -850,6 +1718,7 @@ function PropertyPlots({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [selectedPlot, setSelectedPlot] = useState<Plot | null>(null);
+  const [bookingPlot, setBookingPlot] = useState<Plot | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 350);
@@ -881,7 +1750,11 @@ function PropertyPlots({
       })
       .catch((requestError: unknown) => {
         if (!isAbortError(requestError)) {
-          setError(requestError instanceof Error ? requestError.message : "Please try again.");
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Please try again.",
+          );
         }
       })
       .finally(() => {
@@ -908,26 +1781,37 @@ function PropertyPlots({
     setLoading(true);
   };
 
-  const handlePlotUpdated = (updatedPlot: Plot) => {
+  const handlePlotUpdated = (updatedPlot: Plot, showDetails = true) => {
     const previousPlot = plots.find((plot) => plot.id === updatedPlot.id);
     setPlots((current) =>
       statusFilter !== "all" && statusFilter !== updatedPlot.bookingStatus
         ? current.filter((plot) => plot.id !== updatedPlot.id)
-        : current.map((plot) => (plot.id === updatedPlot.id ? updatedPlot : plot)),
+        : current.map((plot) =>
+            plot.id === updatedPlot.id ? updatedPlot : plot,
+          ),
     );
-    if (previousPlot && previousPlot.bookingStatus !== updatedPlot.bookingStatus) {
+    if (
+      previousPlot &&
+      previousPlot.bookingStatus !== updatedPlot.bookingStatus
+    ) {
       setSummary((current) => {
         if (!current) return current;
         const counts = {
           available: current.available,
           locked:
             current.locked ??
-            Math.max(0, current.total - current.available - current.booked - current.sold),
+            Math.max(
+              0,
+              current.total - current.available - current.booked - current.sold,
+            ),
           booked: current.booked,
           sold: current.sold,
         };
         if (isInventoryStatus(previousPlot.bookingStatus)) {
-          counts[previousPlot.bookingStatus] = Math.max(0, counts[previousPlot.bookingStatus] - 1);
+          counts[previousPlot.bookingStatus] = Math.max(
+            0,
+            counts[previousPlot.bookingStatus] - 1,
+          );
         }
         if (isInventoryStatus(updatedPlot.bookingStatus)) {
           counts[updatedPlot.bookingStatus] += 1;
@@ -935,7 +1819,55 @@ function PropertyPlots({
         return { ...current, ...counts };
       });
     }
-    setSelectedPlot(updatedPlot);
+    setSelectedPlot(showDetails ? updatedPlot : null);
+  };
+
+  const submitBooking = async (input: PlotBookingInput): Promise<boolean> => {
+    if (!bookingPlot) {
+      throw new Error(
+        "The selected plot is no longer available. Reopen it and try again.",
+      );
+    }
+    try {
+      let bookedPlot = await bookPlot(bookingPlot.id, input);
+      if (bookedPlot.bookingStatus !== "booked") {
+        try {
+          bookedPlot = await fetchPlot(bookingPlot.id);
+        } catch {
+          throw new Error(
+            "The booking request was accepted, but its final status could not be verified. Refresh the plot before trying again.",
+          );
+        }
+      }
+      if (bookedPlot.bookingStatus !== "booked") {
+        throw new Error(
+          `Booking was not confirmed. The plot is currently ${readableStatus(bookedPlot.bookingStatus)}.`,
+        );
+      }
+      handlePlotUpdated(bookedPlot, false);
+      return true;
+    } catch (error) {
+      if (error instanceof InventoryApiError && error.status === 409) {
+        try {
+          const currentPlot = await fetchPlot(bookingPlot.id);
+          handlePlotUpdated(currentPlot, false);
+          setBookingPlot(null);
+          setSelectedPlot(currentPlot);
+          Alert.alert(
+            "Plot status changed",
+            `This plot is currently ${readableStatus(currentPlot.bookingStatus)}.`,
+          );
+          return false;
+        } catch (refreshError) {
+          throw new Error(
+            refreshError instanceof Error
+              ? `Booking conflicted and the latest plot could not be loaded: ${refreshError.message}`
+              : "Booking conflicted and the latest plot could not be loaded.",
+          );
+        }
+      }
+      throw error;
+    }
   };
 
   const changeView = (view: ViewMode) => setMode(view);
@@ -947,7 +1879,11 @@ function PropertyPlots({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onBack}
+          style={styles.backButton}
+        >
           <ArrowLeft color={colors.green} size={18} />
           <Text style={styles.backButtonText}>All properties</Text>
         </Pressable>
@@ -960,7 +1896,10 @@ function PropertyPlots({
               <Text style={styles.projectName}>{property.name}</Text>
               {property.code || property.reraId ? (
                 <Text style={styles.projectCode}>
-                  {[property.code, property.reraId ? `RERA ${property.reraId}` : undefined]
+                  {[
+                    property.code,
+                    property.reraId ? `RERA ${property.reraId}` : undefined,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </Text>
@@ -970,15 +1909,20 @@ function PropertyPlots({
           <View style={styles.projectLocationRow}>
             <MapPin color={colors.muted} size={13} />
             <Text style={styles.projectLocation}>
-              {[property.location, property.city].filter(Boolean).join(", ") || "Location not provided"}
+              {[property.location, property.city].filter(Boolean).join(", ") ||
+                "Location not provided"}
             </Text>
           </View>
           {property.description ? (
-            <Text numberOfLines={2} style={styles.projectDescription}>{property.description}</Text>
+            <Text numberOfLines={2} style={styles.projectDescription}>
+              {property.description}
+            </Text>
           ) : null}
           {property.amenities.length ? (
             <Text numberOfLines={1} style={styles.amenities}>
-              {property.amenities.map((amenity) => readableStatus(amenity)).join(" · ")}
+              {property.amenities
+                .map((amenity) => readableStatus(amenity))
+                .join(" · ")}
             </Text>
           ) : null}
         </View>
@@ -1005,7 +1949,12 @@ function PropertyPlots({
                 onPress={() => changeStatus(status)}
                 style={[styles.filterChip, active && styles.filterChipActive]}
               >
-                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && styles.filterChipTextActive,
+                  ]}
+                >
                   {status === "all" ? "All plots" : readableStatus(status)}
                 </Text>
               </Pressable>
@@ -1015,7 +1964,9 @@ function PropertyPlots({
 
         <View style={styles.viewToolbar}>
           <Text style={styles.resultsCount}>
-            {pagination ? `${formatNumber(pagination.totalItems)} plots` : "Plot inventory"}
+            {pagination
+              ? `${formatNumber(pagination.totalItems)} plots`
+              : "Plot inventory"}
           </Text>
           <View style={styles.viewSwitch}>
             <Pressable
@@ -1023,33 +1974,66 @@ function PropertyPlots({
               accessibilityLabel="Grid view"
               accessibilityState={{ selected: mode === "grid" }}
               onPress={() => changeView("grid")}
-              style={[styles.viewButton, mode === "grid" && styles.viewButtonActive]}
+              style={[
+                styles.viewButton,
+                mode === "grid" && styles.viewButtonActive,
+              ]}
             >
-              <Grid2X2 color={mode === "grid" ? colors.green : colors.muted} size={16} />
-              <Text style={[styles.viewButtonText, mode === "grid" && styles.viewButtonTextActive]}>Grid</Text>
+              <Grid2X2
+                color={mode === "grid" ? colors.green : colors.muted}
+                size={16}
+              />
+              <Text
+                style={[
+                  styles.viewButtonText,
+                  mode === "grid" && styles.viewButtonTextActive,
+                ]}
+              >
+                Grid
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="List view"
               accessibilityState={{ selected: mode === "list" }}
               onPress={() => changeView("list")}
-              style={[styles.viewButton, mode === "list" && styles.viewButtonActive]}
+              style={[
+                styles.viewButton,
+                mode === "list" && styles.viewButtonActive,
+              ]}
             >
-              <Rows3 color={mode === "list" ? colors.green : colors.muted} size={16} />
-              <Text style={[styles.viewButtonText, mode === "list" && styles.viewButtonTextActive]}>List</Text>
+              <Rows3
+                color={mode === "list" ? colors.green : colors.muted}
+                size={16}
+              />
+              <Text
+                style={[
+                  styles.viewButtonText,
+                  mode === "list" && styles.viewButtonTextActive,
+                ]}
+              >
+                List
+              </Text>
             </Pressable>
           </View>
         </View>
 
         {error && plots.length === 0 ? (
-          <ErrorState message={error} onRetry={() => setRetry((current) => current + 1)} />
+          <ErrorState
+            message={error}
+            onRetry={() => setRetry((current) => current + 1)}
+          />
         ) : null}
-        {loading && plots.length === 0 && !error ? <LoadingState label="Loading plots…" /> : null}
+        {loading && plots.length === 0 && !error ? (
+          <LoadingState label="Loading plots…" />
+        ) : null}
         {!loading && !error && plots.length === 0 ? (
           <View style={styles.emptyState}>
             <Ruler color={colors.muted} size={28} />
             <Text style={styles.emptyTitle}>No plots match</Text>
-            <Text style={styles.stateText}>Try another search or availability filter.</Text>
+            <Text style={styles.stateText}>
+              Try another search or availability filter.
+            </Text>
           </View>
         ) : null}
         <View style={mode === "grid" ? styles.plotGrid : styles.plotList}>
@@ -1077,7 +2061,11 @@ function PropertyPlots({
             onPress={() => setPage((current) => current + 1)}
             style={styles.loadMoreButton}
           >
-            {loading ? <ActivityIndicator color={colors.green} /> : <Text style={styles.loadMoreText}>Load more plots</Text>}
+            {loading ? (
+              <ActivityIndicator color={colors.green} />
+            ) : (
+              <Text style={styles.loadMoreText}>Load more plots</Text>
+            )}
           </Pressable>
         ) : null}
       </ScrollView>
@@ -1085,9 +2073,22 @@ function PropertyPlots({
         <PlotDetailSheet
           key={selectedPlot.id}
           onClose={() => setSelectedPlot(null)}
+          onBookPlot={() => {
+            setSelectedPlot(null);
+            setBookingPlot(selectedPlot);
+          }}
           onPlotUpdated={handlePlotUpdated}
           onRefreshPlot={() => fetchPlot(selectedPlot.id)}
           plot={selectedPlot}
+          property={property}
+        />
+      ) : null}
+      {bookingPlot ? (
+        <PlotBookingForm
+          key={bookingPlot.id}
+          onCancel={() => setBookingPlot(null)}
+          onSubmit={submitBooking}
+          plot={bookingPlot}
           property={property}
         />
       ) : null}
@@ -1096,7 +2097,9 @@ function PropertyPlots({
 }
 
 export function PropertyInventoryScreen() {
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(
+    null,
+  );
   return selectedProperty ? (
     <PropertyPlots
       key={selectedProperty.id}
@@ -1617,6 +2620,9 @@ const styles = StyleSheet.create({
     minHeight: 35,
     width: "50%",
   },
+  detailValueWide: {
+    width: "100%",
+  },
   detailLabel: {
     color: colors.muted,
     fontSize: 10,
@@ -1652,6 +2658,45 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 17,
     marginTop: 9,
+  },
+  bookingDetailsCard: {
+    backgroundColor: colors.white,
+    borderColor: "#B2D2FF",
+    borderRadius: 13,
+    borderWidth: 1,
+    marginTop: 14,
+    padding: 14,
+  },
+  bookingDetailGrid: {
+    backgroundColor: "#F6F8FA",
+    borderRadius: 10,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 12,
+    padding: 8,
+    rowGap: 8,
+  },
+  bookingDetailsLoading: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 10,
+  },
+  bookingDetailsError: {
+    color: colors.error,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 9,
+  },
+  bookingDetailsRetry: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    paddingVertical: 5,
+  },
+  bookingDetailsRetryText: {
+    color: colors.green,
+    fontSize: 11,
+    fontWeight: "700",
   },
   actionSection: {
     marginTop: 17,
@@ -1732,6 +2777,246 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     marginTop: 10,
+  },
+  bookingForm: {
+    borderColor: colors.border,
+    borderRadius: 13,
+    borderWidth: 1,
+    marginTop: 16,
+    padding: 12,
+  },
+  bookingFormHeading: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 13,
+  },
+  bookingFormTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  bookingField: {
+    marginBottom: 12,
+  },
+  bookingFieldLabel: {
+    color: colors.text,
+    fontSize: 10,
+    marginBottom: 6,
+  },
+  bookingInput: {
+    backgroundColor: colors.white,
+    borderColor: colors.borderInput,
+    borderRadius: 10,
+    borderWidth: 1,
+    color: colors.text,
+    fontSize: 12,
+    height: 43,
+    paddingHorizontal: 11,
+  },
+  bookingFieldRow: {
+    flexDirection: "row",
+    gap: 9,
+  },
+  bookingHalfField: {
+    flex: 1,
+  },
+  clientPickerButton: {
+    alignItems: "center",
+    borderColor: colors.borderInput,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    height: 43,
+    justifyContent: "space-between",
+    marginBottom: 12,
+    paddingHorizontal: 11,
+  },
+  clientPickerButtonText: {
+    color: colors.text,
+    fontSize: 12,
+  },
+  clientPickerAnchor: {
+    elevation: 8,
+    position: "relative",
+    zIndex: 20,
+  },
+  selectedClient: {
+    alignItems: "center",
+    backgroundColor: "#F6F8FA",
+    borderColor: colors.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    minHeight: 48,
+    paddingHorizontal: 11,
+  },
+  selectedClientCopy: {
+    flex: 1,
+  },
+  selectedClientName: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  selectedClientPhone: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 2,
+  },
+  changeClient: {
+    color: colors.green,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  clientPicker: {
+    backgroundColor: colors.white,
+    elevation: 10,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 46,
+    zIndex: 30,
+    borderColor: colors.border,
+    borderRadius: 10,
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 7,
+    overflow: "hidden",
+  },
+  clientSearch: {
+    alignItems: "center",
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 10,
+  },
+  clientSearchInput: {
+    color: colors.text,
+    flex: 1,
+    fontSize: 11,
+    height: 40,
+  },
+  clientOptionsScroll: {
+    maxHeight: 195,
+  },
+  clientOption: {
+    borderBottomColor: colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  clientOptionName: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  clientOptionSub: {
+    color: colors.muted,
+    fontSize: 9,
+    marginTop: 3,
+  },
+  pickerLoading: {
+    marginVertical: 12,
+  },
+  pickerEmpty: {
+    color: colors.muted,
+    fontSize: 10,
+    padding: 12,
+    textAlign: "center",
+  },
+  pickerLoadMore: {
+    alignItems: "center",
+    minHeight: 38,
+    justifyContent: "center",
+  },
+  pickerLoadMoreText: {
+    color: colors.green,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  paymentModes: {
+    gap: 7,
+    paddingBottom: 12,
+  },
+  paymentMode: {
+    borderColor: colors.border,
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  paymentModeActive: {
+    backgroundColor: "#EAF4ED",
+    borderColor: "#9CC8AA",
+  },
+  paymentModeText: {
+    color: colors.muted,
+    fontSize: 10,
+  },
+  paymentModeTextActive: {
+    color: colors.green,
+    fontWeight: "700",
+  },
+  bookingFormActions: {
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 4,
+  },
+  bookingSuccessToast: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#172B23",
+    borderRadius: 12,
+    bottom: 24,
+    elevation: 12,
+    flexDirection: "row",
+    gap: 9,
+    justifyContent: "center",
+    left: 18,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    position: "absolute",
+    right: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    zIndex: 12,
+  },
+  bookingSuccessToastText: {
+    color: colors.white,
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  cancelBookingButton: {
+    alignItems: "center",
+    borderColor: colors.borderInput,
+    borderRadius: 10,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: "center",
+    paddingHorizontal: 13,
+  },
+  cancelBookingText: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  confirmBookingButton: {
+    alignItems: "center",
+    backgroundColor: colors.green,
+    borderRadius: 10,
+    flex: 1,
+    height: 44,
+    justifyContent: "center",
   },
   actionFootnote: {
     color: colors.muted,

@@ -1,4 +1,9 @@
 import { API_BASE_URL, getAuthToken } from "./authApi";
+import {
+  isValidEmail,
+  isValidIndianMobileNumber,
+  isValidIsoDate,
+} from "../utils/validation";
 
 export type Pagination = {
   page: number;
@@ -23,6 +28,27 @@ export type Property = {
   images: string[];
 };
 
+export type PlotBookingClient = {
+  id?: string;
+  customerName?: string;
+  phoneNumber?: string;
+  email?: string;
+};
+
+export type PlotBooking = {
+  client?: PlotBookingClient;
+  buyerFullName?: string;
+  buyerPhone?: string;
+  buyerEmail?: string;
+  billingAddress?: string;
+  discount?: number;
+  advancePaid?: number;
+  nextDueDate?: string;
+  paymentMode?: string;
+  receiptReference?: string;
+  bookedAt?: string;
+};
+
 export type Plot = {
   id: string;
   plotNumber: string;
@@ -37,6 +63,7 @@ export type Plot = {
   bookingStatus: string;
   lockedAt?: string;
   lockExpiresAt?: string;
+  booking?: PlotBooking;
   serverTimeOffsetMs?: number;
   images: string[];
 };
@@ -58,6 +85,19 @@ export type PlotPage = {
   plots: Plot[];
   pagination: Pagination;
   plotSummary: PlotSummary;
+};
+
+export type PlotBookingInput = {
+  client?: string;
+  buyerFullName?: string;
+  buyerPhone?: string;
+  buyerEmail?: string;
+  billingAddress?: string;
+  discount?: number;
+  advancePaid?: number;
+  nextDueDate?: string;
+  paymentMode: "cash" | "bank_transfer" | "cheque" | "upi" | "other";
+  receiptReference?: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -156,6 +196,31 @@ function parseProperty(value: unknown): Property {
   };
 }
 
+function parsePlotBooking(value: unknown): PlotBooking | undefined {
+  if (!isRecord(value)) return undefined;
+  const client = isRecord(value.client)
+    ? {
+        id: optionalString(value.client._id),
+        customerName: optionalString(value.client.customer_name),
+        phoneNumber: optionalString(value.client.phone_number),
+        email: optionalString(value.client.email),
+      }
+    : undefined;
+  return {
+    client,
+    buyerFullName: optionalString(value.buyer_full_name),
+    buyerPhone: optionalString(value.buyer_phone),
+    buyerEmail: optionalString(value.buyer_email),
+    billingAddress: optionalString(value.billing_address),
+    discount: optionalNumber(value.discount),
+    advancePaid: optionalNumber(value.advance_paid),
+    nextDueDate: optionalString(value.next_due_date),
+    paymentMode: optionalString(value.payment_mode),
+    receiptReference: optionalString(value.receipt_reference),
+    bookedAt: optionalString(value.booked_at),
+  };
+}
+
 function parsePlot(value: unknown, serverTimeOffsetMs?: number): Plot {
   if (
     !isRecord(value) ||
@@ -179,6 +244,7 @@ function parsePlot(value: unknown, serverTimeOffsetMs?: number): Plot {
     bookingStatus: value.booking_status.trim().toLowerCase(),
     lockedAt: optionalString(value.locked_at),
     lockExpiresAt: optionalString(value.lock_expires_at),
+    booking: parsePlotBooking(value.booking),
     serverTimeOffsetMs,
     images: stringArray(value.images, value.image, value.image_urls, value.image_url),
   };
@@ -352,11 +418,32 @@ export async function releasePlotLock(plotId: string): Promise<Plot> {
   return fetchPlot(plotId);
 }
 
-export async function bookPlot(plotId: string): Promise<Plot> {
+export async function bookPlot(plotId: string, input: PlotBookingInput): Promise<Plot> {
+  if (input.buyerPhone && !isValidIndianMobileNumber(input.buyerPhone.trim())) {
+    throw new Error("Enter a valid 10-digit Indian buyer mobile number.");
+  }
+  if (input.buyerEmail?.trim() && !isValidEmail(input.buyerEmail)) {
+    throw new Error("Enter a valid buyer email address.");
+  }
+  if (input.nextDueDate?.trim() && !isValidIsoDate(input.nextDueDate.trim())) {
+    throw new Error("Enter the next due date as a valid YYYY-MM-DD date.");
+  }
+  const body: Record<string, unknown> = {
+    payment_mode: input.paymentMode,
+    discount: input.discount ?? 0,
+    advance_paid: input.advancePaid ?? 0,
+  };
+  if (input.client) body.client = input.client;
+  if (input.buyerFullName?.trim()) body.buyer_full_name = input.buyerFullName.trim();
+  if (input.buyerPhone?.trim()) body.buyer_phone = input.buyerPhone.trim();
+  if (input.buyerEmail?.trim()) body.buyer_email = input.buyerEmail.trim();
+  if (input.billingAddress?.trim()) body.billing_address = input.billingAddress.trim();
+  if (input.nextDueDate?.trim()) body.next_due_date = input.nextDueDate.trim();
+  if (input.receiptReference?.trim()) body.receipt_reference = input.receiptReference.trim();
   const { data, serverTimeOffsetMs } = await request<unknown>({
-    path: `plots/${encodeURIComponent(plotId)}`,
-    method: "PUT",
-    body: { booking_status: "booked" },
+    path: `plots/${encodeURIComponent(plotId)}/book`,
+    method: "POST",
+    body,
   });
   if (isRecord(data) && (typeof data._id === "string" || isRecord(data.plot))) {
     return parsePlotResponse(data, serverTimeOffsetMs);

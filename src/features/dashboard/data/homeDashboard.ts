@@ -17,7 +17,7 @@ export type RecentVisits = {
 };
 
 export const dashboardStats = [
-  { label: "Active leads", value: "4", detail: "33% converted of 6" },
+  { label: "Active clients", value: "4", detail: "33% converted of 6" },
   { label: "Available plots", value: "30", detail: "of 36 total · 0 locked" },
   {
     label: "Wallet balance",
